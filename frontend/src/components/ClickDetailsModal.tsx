@@ -209,7 +209,7 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-              <span className="leading-[1] translate-y-[0.5px]">Обзор клика</span>
+              <span className="leading-none -translate-y-[1px]">Обзор клика</span>
             </button>
             <button
               type="button"
@@ -219,7 +219,7 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
               }`}
             >
               <Code2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="leading-[1] translate-y-[0.5px]">Сырой запрос (HTTP)</span>
+              <span className="leading-none -translate-y-[1px]">Сырой запрос (HTTP)</span>
               {totalHeadersCount > 0 && (
                 <span
                   className={`inline-flex items-center justify-center h-4 min-w-[18px] px-1 rounded text-[10px] font-mono leading-none ${
