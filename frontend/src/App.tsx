@@ -49,13 +49,49 @@ function todayISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+const VALID_SECTIONS: NavSection[] = [
+  'dashboard',
+  'campaigns',
+  'landings',
+  'offers',
+  'networks',
+  'sources',
+  'domains',
+  'reports',
+  'logs',
+  'settings',
+]
+
+function parseHashRoute(): { section: NavSection; campaignId: string | null; streamId: string | null } {
+  const raw = window.location.hash.replace(/^#\/?/, '').trim()
+  if (!raw) return { section: 'dashboard', campaignId: null, streamId: null }
+  const parts = raw.split('/').filter(Boolean)
+  const sec = VALID_SECTIONS.includes(parts[0] as NavSection) ? (parts[0] as NavSection) : 'dashboard'
+  if (sec === 'campaigns' && parts[1]) {
+    if (parts[2] === 'stream' && parts[3]) {
+      return { section: 'campaigns', campaignId: parts[1], streamId: parts[3] }
+    }
+    return { section: 'campaigns', campaignId: parts[1], streamId: null }
+  }
+  return { section: sec, campaignId: null, streamId: null }
+}
+
+function buildHashRoute(section: NavSection, campaignId: string | null, streamId: string | null): string {
+  if (section === 'campaigns' && campaignId) {
+    if (streamId) return `#/campaigns/${campaignId}/stream/${streamId}`
+    return `#/campaigns/${campaignId}`
+  }
+  return `#/${section}`
+}
+
 export function App() {
   const pathname = window.location.pathname.replace(/\/+$/, '') || '/'
   const [routeMode, setRouteMode] = useState<'loading' | 'admin' | 'shortener' | 'not_found'>('loading')
   const [backendOnline, setBackendOnline] = useState(true)
   const [authenticated, setAuthenticated] = useState<boolean>(() => Boolean(getAuthToken()))
 
-  const [activeSection, setActiveSection] = useState<NavSection>('dashboard')
+  const initialRoute = parseHashRoute()
+  const [activeSection, setActiveSection] = useState<NavSection>(initialRoute.section)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [dateRange, setDateRange] = useState<DateRange>(() => {
     const t = todayISO()
@@ -91,9 +127,29 @@ export function App() {
   const [offers, setOffers] = useState<{ id: string; name: string }[]>([])
   const [networks, setNetworks] = useState<{ id: string; name: string }[]>([])
 
-  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null)
-  const [editingStreamId, setEditingStreamId] = useState<string | null>(null)
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(initialRoute.campaignId)
+  const [editingStreamId, setEditingStreamId] = useState<string | null>(initialRoute.streamId)
   const [toasts, setToasts] = useState<ToastItem[]>([])
+
+  // Keep URL hash in sync with navigation so F5 reload & Back/Forward preserve exact page/campaign/stream
+  useEffect(() => {
+    if (routeMode !== 'admin') return
+    const nextHash = buildHashRoute(activeSection, selectedCampaignId, editingStreamId)
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash)
+    }
+  }, [routeMode, activeSection, selectedCampaignId, editingStreamId])
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parseHashRoute()
+      setActiveSection(parsed.section)
+      setSelectedCampaignId(parsed.campaignId)
+      setEditingStreamId(parsed.streamId)
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   const showToast = (message: string, type: ToastType = 'success') => {
     const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
