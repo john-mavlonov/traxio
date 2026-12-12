@@ -30,6 +30,9 @@
 	handle /health {
 		reverse_proxy backend:8080
 	}
+	handle / {
+		reverse_proxy backend:8080
+	}
 	@single_segment path_regexp ^/[a-zA-Z0-9_-]+$
 	handle @single_segment {
 		reverse_proxy backend:8080

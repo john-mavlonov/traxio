@@ -458,6 +458,7 @@ export function OffersPage({ onNotify, onDataChanged }: PageNotifyProps) {
 /* ==================== DOMAINS ==================== */
 export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
   const [items, setItems] = useState<any[]>([])
+  const [campaigns, setCampaigns] = useState<{ id: string; name: string; alias: string }[]>([])
   const [modalOpen, setModalOpen] = useState(false)
   const [checkingId, setCheckingId] = useState<string | null>(null)
   const [issuingId, setIssuingId] = useState<string | null>(null)
@@ -479,8 +480,36 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
 
   const load = () => {
     api.listDomains().then((list) => setItems(Array.isArray(list) ? list : [])).catch(() => {})
+    api
+      .listCampaigns()
+      .then((list) =>
+        setCampaigns(
+          Array.isArray(list) ? list.map((c: any) => ({ id: c.id, name: c.name, alias: c.alias })) : [],
+        ),
+      )
+      .catch(() => {})
   }
   useEffect(load, [])
+
+  const handleSetDefaultCampaign = async (domainObj: any, nextCampaignId: string) => {
+    try {
+      await api.updateDomain(domainObj.id, nextCampaignId || null)
+      setItems((prev) =>
+        prev.map((x) => (x.id === domainObj.id ? { ...x, defaultCampaignId: nextCampaignId || undefined } : x)),
+      )
+      if (nextCampaignId) {
+        const camp = campaigns.find((c) => c.id === nextCampaignId)
+        onNotify?.(
+          `${domainObj.domain}/ → теперь открывает кампанию «${camp?.name || nextCampaignId}»`,
+          'success',
+        )
+      } else {
+        onNotify?.(`${domainObj.domain}/ → возвращена заглушка LinkCut`, 'info')
+      }
+    } catch (e) {
+      onNotify?.(e instanceof Error ? e.message : 'Не удалось обновить кампанию по умолчанию', 'error')
+    }
+  }
 
   // Auto-poll every 2s while any domain is undergoing initial DNS/SSL verification
   const hasChecking = items.some((d) => d.status === 'checking')
@@ -566,13 +595,14 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
         </button>
       </div>
 
-      <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-visible">
+        <div className="overflow-x-auto overflow-y-visible">
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11.5px] text-slate-400 uppercase">
                 <th className="py-3 px-5 whitespace-nowrap">Домен</th>
                 <th className="py-3 px-4 whitespace-nowrap">DNS / SSL-статус</th>
+                <th className="py-3 px-4 whitespace-nowrap min-w-[230px]">Кампания на корне (/)</th>
                 <th className="py-3 px-4 text-right whitespace-nowrap">Кампаний</th>
                 <th className="py-3 px-4 text-right w-28">Действия</th>
               </tr>
@@ -580,7 +610,7 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
             <tbody className="divide-y divide-[#1E2638]/70">
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-10 text-center text-slate-500">
+                  <td colSpan={5} className="py-10 text-center text-slate-500">
                     Припаркованных доменов нет — нажмите «Припарковать домен»
                   </td>
                 </tr>
@@ -614,6 +644,17 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
                             {d.ssl}
                           </span>
                         )}
+                      </td>
+                      <td className="py-2.5 px-4 min-w-[230px]">
+                        <CustomSelect
+                          value={d.defaultCampaignId || ''}
+                          options={[
+                            { value: '', label: 'LinkCut (заглушка)' },
+                            ...campaigns.map((c) => ({ value: c.id, label: `${c.name} (/${c.alias})` })),
+                          ]}
+                          onChange={(val) => handleSetDefaultCampaign(d, val)}
+                          searchable={campaigns.length > 5}
+                        />
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono text-slate-300 whitespace-nowrap">{d.campaigns ?? 0}</td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">

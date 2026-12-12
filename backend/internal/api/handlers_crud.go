@@ -928,7 +928,7 @@ func (s *Server) handleDeleteSource(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListDomains(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.store.PG.Query(r.Context(), `
-		SELECT d.id, d.domain, d.ssl_status, d.created_at,
+		SELECT d.id, d.domain, d.ssl_status, d.default_campaign_id::text, d.created_at,
 		       (SELECT count(*) FROM campaigns c WHERE lower(c.domain_name) = lower(d.domain))
 		FROM domains d ORDER BY d.created_at DESC`)
 	if err != nil {
@@ -939,7 +939,7 @@ func (s *Server) handleListDomains(w http.ResponseWriter, r *http.Request) {
 	out := []models.Domain{}
 	for rows.Next() {
 		var d models.Domain
-		if err := rows.Scan(&d.ID, &d.Domain, &d.SSLStatus, &d.CreatedAt, &d.CampaignsCount); err == nil {
+		if err := rows.Scan(&d.ID, &d.Domain, &d.SSLStatus, &d.DefaultCampaignID, &d.CreatedAt, &d.CampaignsCount); err == nil {
 			switch {
 			case strings.Contains(d.SSLStatus, "Проверка"):
 				d.Status = "checking"
@@ -1008,6 +1008,27 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 	}(id, dom)
 
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "domain": dom, "ssl": initialSSL, "status": "checking"})
+}
+
+func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var body struct {
+		DefaultCampaignID *string `json:"defaultCampaignId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	var defID any = nil
+	if body.DefaultCampaignID != nil && strings.TrimSpace(*body.DefaultCampaignID) != "" {
+		defID = strings.TrimSpace(*body.DefaultCampaignID)
+	}
+	if _, err := s.store.PG.Exec(r.Context(), `UPDATE domains SET default_campaign_id = $1 WHERE id = $2`, defID, id); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "defaultCampaignId": defID})
 }
 
 func (s *Server) handleCheckDomain(w http.ResponseWriter, r *http.Request) {

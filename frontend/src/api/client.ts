@@ -254,6 +254,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ domain }),
     }),
+  updateDomain: (id: string, defaultCampaignId: string | null) =>
+    request<{ ok: boolean; defaultCampaignId: string | null }>(`/api/domains/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ defaultCampaignId }),
+    }),
   checkDomain: (id: string) =>
     request<{ domain: string; ssl: string; status: string }>(`/api/domains/${id}/check`, {
       method: 'POST',

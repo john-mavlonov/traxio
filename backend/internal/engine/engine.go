@@ -144,9 +144,20 @@ func (e *Engine) ReloadSnapshot(ctx context.Context) error {
 			campMap[c.ID] = c
 			s.ByAlias[c.Alias] = c
 			s.ByToken[c.Token] = c
-			if c.Domain != "" {
-				if _, exists := s.ByDomain[strings.ToLower(c.Domain)]; !exists {
-					s.ByDomain[strings.ToLower(c.Domain)] = c
+		}
+	}
+
+	// Load explicit Default Campaigns (Index Page) per Domain
+	dRows, err := e.store.PG.Query(ctx, `
+		SELECT lower(domain), default_campaign_id::text
+		FROM domains WHERE default_campaign_id IS NOT NULL`)
+	if err == nil {
+		defer dRows.Close()
+		for dRows.Next() {
+			var dom, defCampID string
+			if err := dRows.Scan(&dom, &defCampID); err == nil {
+				if c, ok := campMap[defCampID]; ok {
+					s.ByDomain[dom] = c
 				}
 			}
 		}
@@ -193,6 +204,18 @@ func (e *Engine) ReloadSnapshot(ctx context.Context) error {
 	e.snap.Store(s)
 	log.Printf("Engine snapshot reloaded: %d campaigns, %d offers, %d landings", len(campMap), len(s.Offers), len(s.Landings))
 	return nil
+}
+
+func (e *Engine) ResolveDomainDefault(host string) (*models.Campaign, *Snapshot) {
+	s := e.snap.Load()
+	cleanHost := strings.ToLower(strings.Split(strings.TrimSpace(host), ":")[0])
+	if cleanHost == "" {
+		return nil, s
+	}
+	if c, ok := s.ByDomain[cleanHost]; ok {
+		return c, s
+	}
+	return nil, s
 }
 
 func (e *Engine) ResolveCampaign(alias, token, host string) (*models.Campaign, *Snapshot) {

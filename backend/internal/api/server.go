@@ -175,6 +175,7 @@ func (s *Server) setupRoutes() {
 
 		api.Get("/domains", s.handleListDomains)
 		api.Post("/domains", s.handleCreateDomain)
+		api.Put("/domains/{id}", s.handleUpdateDomain)
 		api.Post("/domains/{id}/check", s.handleCheckDomain)
 		api.Post("/domains/{id}/issue-ssl", s.handleIssueDomainSSL)
 		api.Delete("/domains/{id}", s.handleDeleteDomain)
@@ -213,6 +214,11 @@ func (s *Server) handleCaddyAsk(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRootFallback(w http.ResponseWriter, r *http.Request) {
+	// If this domain has an explicit Default Campaign (Index Page) assigned, execute it on /
+	if camp, _ := s.engine.ResolveDomainDefault(r.Host); camp != nil {
+		s.handleTrackClick(w, r)
+		return
+	}
 	if s.frontendProxy != nil {
 		s.frontendProxy.ServeHTTP(w, r)
 		return
