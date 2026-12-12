@@ -16,7 +16,7 @@ import {
   FlaskConical,
   RefreshCw,
 } from 'lucide-react'
-import type { Campaign, Stream, StreamType } from '../types/traxio'
+import type { Campaign, CampaignParameter, Stream, StreamType } from '../types/traxio'
 import { buildTrackingUrl } from '../utils/url'
 import { CustomSelect } from '../components/ui/CustomSelect'
 import { NumberInput } from '../components/ui/NumberInput'
@@ -37,6 +37,7 @@ interface CampaignDetailPageProps {
     costModel: string
     costValue: number
     status: string
+    parameters: CampaignParameter[]
   }) => void
   onDeleteCampaign: () => void
   onEditStream: (streamId: string) => void
@@ -124,11 +125,41 @@ export function CampaignDetailPage({
   const [editCostModel, setEditCostModel] = useState('cpc')
   const [editCostValue, setEditCostValue] = useState(String((campaign as any).costValue ?? 0))
   const [editStatus, setEditStatus] = useState(campaign.status || 'active')
+  const [editParams, setEditParams] = useState<CampaignParameter[]>(
+    Array.isArray(campaign.parameters) ? campaign.parameters : [],
+  )
+
+  const PARAM_SLOT_OPTIONS = [
+    { value: 'sub_id_1', label: 'Sub ID 1', defaultParam: 's1' },
+    { value: 'sub_id_2', label: 'Sub ID 2', defaultParam: 's2' },
+    { value: 'sub_id_3', label: 'Sub ID 3', defaultParam: 's3' },
+    { value: 'sub_id_4', label: 'Sub ID 4', defaultParam: 's4' },
+    { value: 'sub_id_5', label: 'Sub ID 5', defaultParam: 's5' },
+    { value: 'keyword', label: 'Keyword', defaultParam: 'keyword' },
+    { value: 'site', label: 'Site / Источник', defaultParam: 'source' },
+    { value: 'cost', label: 'Cost (цена клика)', defaultParam: 'cost' },
+  ]
+
+  const addParameterRow = () => {
+    const used = new Set(editParams.map((p) => p.key))
+    const nextSlot = PARAM_SLOT_OPTIONS.find((o) => !used.has(o.value)) || PARAM_SLOT_OPTIONS[0]
+    setEditParams((prev) => [
+      ...prev,
+      { key: nextSlot.value, name: '', param: nextSlot.defaultParam, placeholder: '' },
+    ])
+  }
 
   const domainOpts = Array.from(new Set([window.location.host || 'localhost', campaign.domain, ...domains].filter(Boolean)))
   const sourceOpts = Array.from(new Set([campaign.source, ...sources, 'Facebook Ads', 'Google Ads', 'TikTok Ads', 'Прямой трафик'].filter(Boolean)))
 
-  const trackingUrl = buildTrackingUrl(campaign.domain, campaign.alias)
+  const baseTrackingUrl = buildTrackingUrl(campaign.domain, campaign.alias)
+  const activeParams = (Array.isArray(campaign.parameters) ? campaign.parameters : []).filter((p) => p.param.trim() !== '')
+  const trackingUrl =
+    activeParams.length > 0
+      ? `${baseTrackingUrl}?${activeParams
+          .map((p) => `${encodeURIComponent(p.param.trim())}=${p.placeholder.trim() || `{${p.param.trim()}}`}`)
+          .join('&')}`
+      : baseTrackingUrl
 
   const handleCopy = () => {
     navigator.clipboard?.writeText(trackingUrl)
@@ -453,6 +484,94 @@ export function CampaignDetailPage({
             </div>
           </div>
 
+          {/* Compact Campaign Parameters (only added items shown, + Add button) */}
+          <div className="pt-3 border-t border-[#1E2638] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[13px] font-medium text-white">Параметры трекинга (URL)</div>
+                <p className="text-[11.5px] text-slate-500">
+                  По умолчанию автоматически ловятся <span className="font-mono text-slate-400">s1..s5</span>,{' '}
+                  <span className="font-mono text-slate-400">sub_id_1..5</span> и{' '}
+                  <span className="font-mono text-slate-400">keyword</span>. Добавьте свои, если нужно.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={addParameterRow}
+                disabled={editParams.length >= PARAM_SLOT_OPTIONS.length}
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[#161C2C] hover:bg-[#1E2638] border border-[#2C3752] disabled:opacity-40 text-[12px] font-medium leading-none text-[#60A5FA] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Добавить параметр</span>
+              </button>
+            </div>
+
+            {editParams.length > 0 && (
+              <div className="space-y-2">
+                {editParams.map((p, idx) => (
+                  <div
+                    key={`${p.key}-${idx}`}
+                    className="grid grid-cols-1 sm:grid-cols-[160px_1fr_1fr_1fr_36px] gap-2 items-center p-2.5 rounded-xl bg-[#0D121D] border border-[#1E2638]"
+                  >
+                    <CustomSelect
+                      value={p.key}
+                      options={PARAM_SLOT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                      onChange={(val) =>
+                        setEditParams((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, key: val } : item)),
+                        )
+                      }
+                    />
+                    <input
+                      value={p.name}
+                      onChange={(e) =>
+                        setEditParams((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
+                        )
+                      }
+                      placeholder="Название (напр. Канал)"
+                      className="h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                    />
+                    <input
+                      value={p.param}
+                      onChange={(e) =>
+                        setEditParams((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, param: e.target.value.replace(/[^a-zA-Z0-9_-]/g, '') }
+                              : item,
+                          ),
+                        )
+                      }
+                      spellCheck={false}
+                      placeholder="Параметр (напр. s1)"
+                      className="h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                    />
+                    <input
+                      value={p.placeholder}
+                      onChange={(e) =>
+                        setEditParams((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, placeholder: e.target.value } : item)),
+                        )
+                      }
+                      spellCheck={false}
+                      placeholder="Значение / {макрос}"
+                      className="h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditParams((prev) => prev.filter((_, i) => i !== idx))}
+                      title="Удалить параметр"
+                      className="h-9 w-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -473,6 +592,7 @@ export function CampaignDetailPage({
                   costModel: editCostModel,
                   costValue: parseFloat(editCostValue) || 0,
                   status: editStatus,
+                  parameters: editParams.filter((p) => p.param.trim() !== ''),
                 })
                 setShowSettings(false)
               }}

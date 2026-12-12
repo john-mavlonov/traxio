@@ -77,6 +77,13 @@ export interface Stream {
   comment?: string
 }
 
+export interface CampaignParameter {
+  key: string
+  name: string
+  param: string
+  placeholder: string
+}
+
 export interface Campaign {
   id: string
   name: string
@@ -85,6 +92,7 @@ export interface Campaign {
   domain: string
   source: string
   status: 'active' | 'paused' | 'warning'
+  parameters?: CampaignParameter[]
   clicks: number
   uniqueClicks: number
   botsCount: number

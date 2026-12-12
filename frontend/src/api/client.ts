@@ -161,6 +161,7 @@ export const api = {
       costModel: string
       costValue: number
       status: string
+      parameters?: { key: string; name: string; param: string; placeholder: string }[]
     },
   ) =>
     request<{ ok: boolean; alias: string }>(`/api/campaigns/${id}`, {

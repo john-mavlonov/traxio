@@ -18,6 +18,7 @@ import (
 type EvalInput struct {
 	Detected         DetectedContext
 	Query            url.Values
+	Campaign         *models.Campaign
 	CampaignID       string
 	StreamID         string
 	IsUniqueCampaign bool
@@ -101,9 +102,9 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 	case "referrer":
 		return matchPatternList(d.Referer, f.Value)
 	case "sub_id_1":
-		return matchPatternList(firstQueryParam(in.Query, "sub_id_1", "sub1", "s1"), f.Value)
+		return matchPatternList(resolveCampaignParam(in.Campaign, in.Query, "sub_id_1", "", "sub_id_1", "sub1", "s1"), f.Value)
 	case "sub_id_2":
-		return matchPatternList(firstQueryParam(in.Query, "sub_id_2", "sub2", "s2"), f.Value)
+		return matchPatternList(resolveCampaignParam(in.Campaign, in.Query, "sub_id_2", "", "sub_id_2", "sub2", "s2"), f.Value)
 	case "parameter":
 		return matchCustomParameter(in.Query, f.Value)
 	case "uniqueness":
@@ -235,6 +236,33 @@ func firstQueryParam(q url.Values, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func resolveCampaignParam(camp *models.Campaign, q url.Values, slotKey string, defaultVal string, fallbackKeys ...string) string {
+	if camp != nil {
+		for _, p := range camp.Parameters {
+			if p.Key == slotKey && strings.TrimSpace(p.Param) != "" {
+				paramName := strings.TrimSpace(p.Param)
+				if v := strings.TrimSpace(q.Get(paramName)); v != "" {
+					return v
+				}
+				// Case-insensitive query key fallback
+				for qk, qv := range q {
+					if strings.EqualFold(qk, paramName) && len(qv) > 0 && strings.TrimSpace(qv[0]) != "" {
+						return strings.TrimSpace(qv[0])
+					}
+				}
+				ph := strings.TrimSpace(p.Placeholder)
+				if ph != "" && !(strings.HasPrefix(ph, "{") && strings.HasSuffix(ph, "}")) {
+					return ph
+				}
+			}
+		}
+	}
+	if v := firstQueryParam(q, fallbackKeys...); v != "" {
+		return v
+	}
+	return defaultVal
 }
 
 func matchCustomParameter(q url.Values, raw string) bool {

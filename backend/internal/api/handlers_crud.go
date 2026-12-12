@@ -31,7 +31,7 @@ func sanitizeAlias(raw string) string {
 func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rows, err := s.store.PG.Query(ctx, `
-		SELECT id, name, COALESCE(group_name, 'Общие'), alias, token, domain_name, source_name, cost_model, cost_value, status
+		SELECT id, name, COALESCE(group_name, 'Общие'), alias, token, domain_name, source_name, cost_model, cost_value, status, COALESCE(parameters_json, '[]'::jsonb)
 		FROM campaigns ORDER BY created_at DESC`)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -43,7 +43,12 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 	byID := map[string]int{}
 	for rows.Next() {
 		var c models.Campaign
-		if err := rows.Scan(&c.ID, &c.Name, &c.GroupName, &c.Alias, &c.Token, &c.Domain, &c.Source, &c.CostModel, &c.CostValue, &c.Status); err == nil {
+		var paramsRaw []byte
+		if err := rows.Scan(&c.ID, &c.Name, &c.GroupName, &c.Alias, &c.Token, &c.Domain, &c.Source, &c.CostModel, &c.CostValue, &c.Status, &paramsRaw); err == nil {
+			_ = json.Unmarshal(paramsRaw, &c.Parameters)
+			if c.Parameters == nil {
+				c.Parameters = []models.CampaignParameter{}
+			}
 			c.Streams = []models.Stream{}
 			byID[c.ID] = len(list)
 			list = append(list, c)
@@ -250,14 +255,15 @@ func (s *Server) handleCreateCampaign(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateCampaign(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var body struct {
-		Name      string  `json:"name"`
-		GroupName string  `json:"groupName"`
-		Alias     string  `json:"alias"`
-		Domain    string  `json:"domain"`
-		Source    string  `json:"source"`
-		CostModel string  `json:"costModel"`
-		CostValue float64 `json:"costValue"`
-		Status    string  `json:"status"`
+		Name       string                     `json:"name"`
+		GroupName  string                     `json:"groupName"`
+		Alias      string                     `json:"alias"`
+		Domain     string                     `json:"domain"`
+		Source     string                     `json:"source"`
+		CostModel  string                     `json:"costModel"`
+		CostValue  float64                    `json:"costValue"`
+		Status     string                     `json:"status"`
+		Parameters []models.CampaignParameter `json:"parameters"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -273,9 +279,13 @@ func (s *Server) handleUpdateCampaign(w http.ResponseWriter, r *http.Request) {
 	if body.Status == "" {
 		body.Status = "active"
 	}
+	if body.Parameters == nil {
+		body.Parameters = []models.CampaignParameter{}
+	}
+	paramsJSON, _ := json.Marshal(body.Parameters)
 	_, err := s.store.PG.Exec(r.Context(), `
-		UPDATE campaigns SET name=$1, group_name=$2, alias=$3, domain_name=$4, source_name=$5, cost_model=$6, cost_value=$7, status=$8, updated_at=now()
-		WHERE id=$9`, body.Name, strings.TrimSpace(body.GroupName), body.Alias, body.Domain, body.Source, body.CostModel, body.CostValue, body.Status, id)
+		UPDATE campaigns SET name=$1, group_name=$2, alias=$3, domain_name=$4, source_name=$5, cost_model=$6, cost_value=$7, status=$8, parameters_json=$9, updated_at=now()
+		WHERE id=$10`, body.Name, strings.TrimSpace(body.GroupName), body.Alias, body.Domain, body.Source, body.CostModel, body.CostValue, body.Status, paramsJSON, id)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

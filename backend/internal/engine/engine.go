@@ -132,7 +132,7 @@ func (e *Engine) ReloadSnapshot(ctx context.Context) error {
 	// Load Campaigns
 	campMap := map[string]*models.Campaign{}
 	cRows, err := e.store.PG.Query(ctx, `
-		SELECT id, name, alias, token, domain_name, source_name, cost_model, cost_value, status
+		SELECT id, name, alias, token, domain_name, source_name, cost_model, cost_value, status, COALESCE(parameters_json, '[]'::jsonb)
 		FROM campaigns WHERE status != 'archived'`)
 	if err != nil {
 		return err
@@ -140,7 +140,9 @@ func (e *Engine) ReloadSnapshot(ctx context.Context) error {
 	defer cRows.Close()
 	for cRows.Next() {
 		c := &models.Campaign{}
-		if err := cRows.Scan(&c.ID, &c.Name, &c.Alias, &c.Token, &c.Domain, &c.Source, &c.CostModel, &c.CostValue, &c.Status); err == nil {
+		var paramsRaw []byte
+		if err := cRows.Scan(&c.ID, &c.Name, &c.Alias, &c.Token, &c.Domain, &c.Source, &c.CostModel, &c.CostValue, &c.Status, &paramsRaw); err == nil {
+			_ = json.Unmarshal(paramsRaw, &c.Parameters)
 			campMap[c.ID] = c
 			s.ByAlias[c.Alias] = c
 			s.ByToken[c.Token] = c
@@ -285,6 +287,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 		ok, reason := EvaluateStreamFilters(ctx, e.store.Redis, *st, EvalInput{
 			Detected:         det,
 			Query:            q,
+			Campaign:         camp,
 			CampaignID:       camp.ID,
 			StreamID:         st.ID,
 			IsUniqueCampaign: isUniqCamp,
@@ -333,13 +336,13 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 		UserAgent:        det.UserAgent,
 		XRequestedWith:   det.XRequestedWith,
 		Referer:          det.Referer,
-		Site:             det.Site,
-		SubID1:           firstQueryParam(q, "sub_id_1", "sub1", "s1"),
-		SubID2:           firstQueryParam(q, "sub_id_2", "sub2", "s2"),
-		SubID3:           firstQueryParam(q, "sub_id_3", "sub3", "s3"),
-		SubID4:           firstQueryParam(q, "sub_id_4", "sub4", "s4"),
-		SubID5:           firstQueryParam(q, "sub_id_5", "sub5", "s5"),
-		Keyword:          q.Get("keyword"),
+		Site:             resolveCampaignParam(camp, q, "site", det.Site, "site", "source"),
+		SubID1:           resolveCampaignParam(camp, q, "sub_id_1", "", "sub_id_1", "sub1", "s1"),
+		SubID2:           resolveCampaignParam(camp, q, "sub_id_2", "", "sub_id_2", "sub2", "s2"),
+		SubID3:           resolveCampaignParam(camp, q, "sub_id_3", "", "sub_id_3", "sub3", "s3"),
+		SubID4:           resolveCampaignParam(camp, q, "sub_id_4", "", "sub_id_4", "sub4", "s4"),
+		SubID5:           resolveCampaignParam(camp, q, "sub_id_5", "", "sub_id_5", "sub5", "s5"),
+		Keyword:          resolveCampaignParam(camp, q, "keyword", "", "keyword", "kw"),
 		IsUniqueCampaign: boolU8(isUniqCamp),
 		IsUniqueStream:   1,
 		IsUniqueGlobal:   boolU8(isUniqGlob),

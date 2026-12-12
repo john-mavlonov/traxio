@@ -48,20 +48,28 @@ type Stream struct {
 	ROI          float64 `json:"roi"`
 }
 
+type CampaignParameter struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Param       string `json:"param"`
+	Placeholder string `json:"placeholder"`
+}
+
 type Campaign struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	GroupName    string   `json:"group"`
-	Alias        string   `json:"alias"`
-	Token        string   `json:"token"`
-	DomainID     *string  `json:"domainId,omitempty"`
-	Domain       string   `json:"domain"`
-	SourceID     *string  `json:"sourceId,omitempty"`
-	Source       string   `json:"source"`
-	CostModel    string   `json:"costModel"`
-	CostValue    float64  `json:"costValue"`
-	Status       string   `json:"status"`
-	Streams      []Stream `json:"streams"`
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	GroupName    string              `json:"group"`
+	Alias        string              `json:"alias"`
+	Token        string              `json:"token"`
+	DomainID     *string             `json:"domainId,omitempty"`
+	Domain       string              `json:"domain"`
+	SourceID     *string             `json:"sourceId,omitempty"`
+	Source       string              `json:"source"`
+	CostModel    string              `json:"costModel"`
+	CostValue    float64             `json:"costValue"`
+	Status       string              `json:"status"`
+	Parameters   []CampaignParameter `json:"parameters"`
+	Streams      []Stream            `json:"streams"`
 	Clicks       uint64   `json:"clicks"`
 	UniqueClicks uint64   `json:"uniqueClicks"`
 	BotsCount    uint64   `json:"botsCount"`
