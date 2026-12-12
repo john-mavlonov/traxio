@@ -79,6 +79,22 @@ export function ColumnsSelectorModal({
     })
   }
 
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [dragOverId, setDragOverId] = useState<string | null>(null)
+
+  const reorderByDrop = (fromId: string, toId: string) => {
+    if (!fromId || !toId || fromId === toId) return
+    setOrderedIds((prev) => {
+      const copy = [...prev]
+      const fromIdx = copy.indexOf(fromId)
+      const toIdx = copy.indexOf(toId)
+      if (fromIdx === -1 || toIdx === -1) return prev
+      const [moved] = copy.splice(fromIdx, 1)
+      copy.splice(toIdx, 0, moved)
+      return copy
+    })
+  }
+
   const restoreDefault = () => {
     const remaining = allColumns.map((c) => c.id).filter((id) => !defaultIds.includes(id))
     setOrderedIds([...defaultIds, ...remaining])
@@ -156,16 +172,48 @@ export function ColumnsSelectorModal({
             visibleIds.map((id, idx) => {
               const col = colMap.get(id)!
               const checked = checkedSet.has(id)
+              const isDragging = dragId === id
+              const isDragOver = dragOverId === id && dragId !== id
               return (
                 <div
                   key={id}
+                  draggable
+                  onDragStart={(e) => {
+                    setDragId(id)
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', id)
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    if (dragId && dragId !== id) setDragOverId(id)
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverId === id) setDragOverId(null)
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    const fromId = dragId || e.dataTransfer.getData('text/plain')
+                    reorderByDrop(fromId, id)
+                    setDragId(null)
+                    setDragOverId(null)
+                  }}
+                  onDragEnd={() => {
+                    setDragId(null)
+                    setDragOverId(null)
+                  }}
                   onClick={() => toggleOne(id)}
-                  className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors cursor-pointer ${
-                    checked ? 'bg-[#3B82F6]/8 hover:bg-[#3B82F6]/14' : 'hover:bg-[#161C2C]'
+                  className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-all cursor-pointer select-none ${
+                    isDragging ? 'opacity-45' : ''
+                  } ${
+                    isDragOver
+                      ? 'bg-[#3B82F6]/20 ring-1 ring-[#3B82F6]'
+                      : checked
+                        ? 'bg-[#3B82F6]/8 hover:bg-[#3B82F6]/14'
+                        : 'hover:bg-[#161C2C]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <GripVertical className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                    <GripVertical className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300 shrink-0 cursor-grab active:cursor-grabbing" />
                     <span
                       className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
                         checked

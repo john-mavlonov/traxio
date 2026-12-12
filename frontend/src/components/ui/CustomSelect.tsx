@@ -220,6 +220,8 @@ export function MultiSelect({
   const [addingCustom, setAddingCustom] = useState(false)
   const [customLabel, setCustomLabel] = useState('')
   const [customValue, setCustomValue] = useState('')
+  const [dragVal, setDragVal] = useState<string | null>(null)
+  const [dragOverVal, setDragOverVal] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const portalStyle = usePortalDropdown(rootRef, open, 240)
@@ -309,13 +311,57 @@ export function MultiSelect({
             values.map((val) => {
               const opt = optionMap.get(val)
               const isUnknown = val === '__unknown__'
+              const isDragging = dragVal === val
+              const isDragOver = dragOverVal === val && dragVal !== val
               return (
                 <span
                   key={val}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] border ${
-                    isUnknown
-                      ? 'bg-[#F59E0B]/12 border-[#F59E0B]/30 text-[#FBBF24]'
-                      : 'bg-[#172033] border-[#2C3752] text-slate-100'
+                  draggable
+                  title="Перетащите, чтобы изменить порядок"
+                  onClick={(e) => e.stopPropagation()}
+                  onDragStart={(e) => {
+                    e.stopPropagation()
+                    setDragVal(val)
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', val)
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (dragVal && dragVal !== val) setDragOverVal(val)
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverVal === val) setDragOverVal(null)
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    const fromVal = dragVal || e.dataTransfer.getData('text/plain')
+                    if (fromVal && fromVal !== val) {
+                      const next = [...values]
+                      const fromIdx = next.indexOf(fromVal)
+                      const toIdx = next.indexOf(val)
+                      if (fromIdx !== -1 && toIdx !== -1) {
+                        const [moved] = next.splice(fromIdx, 1)
+                        next.splice(toIdx, 0, moved)
+                        onChange(next)
+                      }
+                    }
+                    setDragVal(null)
+                    setDragOverVal(null)
+                  }}
+                  onDragEnd={() => {
+                    setDragVal(null)
+                    setDragOverVal(null)
+                  }}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] border select-none cursor-grab active:cursor-grabbing transition-all ${
+                    isDragging ? 'opacity-45 scale-95' : ''
+                  } ${
+                    isDragOver
+                      ? 'border-[#3B82F6] ring-1 ring-[#3B82F6] bg-[#3B82F6]/20 text-white'
+                      : isUnknown
+                        ? 'bg-[#F59E0B]/12 border-[#F59E0B]/30 text-[#FBBF24]'
+                        : 'bg-[#172033] border-[#2C3752] hover:border-[#3B82F6]/60 text-slate-100'
                   }`}
                 >
                   <span className="truncate max-w-[200px]">{opt ? opt.label : val}</span>

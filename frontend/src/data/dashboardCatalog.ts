@@ -98,7 +98,7 @@ export const TOP_ENTITIES_OPTIONS: SelectOption[] = [
   { value: 'operators', label: 'Мобильные операторы', sublabel: 'Operators' },
   { value: 'isps', label: 'Провайдеры / ISP', sublabel: 'ISP' },
   { value: 'sites', label: 'Сайты / Площадки', sublabel: 'Site' },
-  { value: 'sub_id_1', label: 'Sub ID 1 (Канал / Метка 1)', sublabel: 'Sub ID 1' },
+  { value: 'sub_id_1', label: 'Sub ID 1', sublabel: 'Sub ID 1' },
   { value: 'sub_id_2', label: 'Sub ID 2', sublabel: 'Sub ID 2' },
   { value: 'sub_id_3', label: 'Sub ID 3', sublabel: 'Sub ID 3' },
   { value: 'sub_id_4', label: 'Sub ID 4', sublabel: 'Sub ID 4' },
