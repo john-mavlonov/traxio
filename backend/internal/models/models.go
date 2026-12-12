@@ -193,5 +193,6 @@ type ClickEvent struct {
 	Revenue          float64   `json:"revenue"`
 	Conversions      uint64    `json:"conversions"`
 	ConversionStatus string    `json:"conversionStatus"`
+	RawRequest       string    `json:"rawRequest,omitempty"`
 	LatencyMs        float32   `json:"latencyMs"`
 }

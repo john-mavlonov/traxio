@@ -132,6 +132,7 @@ export interface ClickLogEntry {
   revenue?: number
   conversions?: number
   conversionStatus?: string
+  rawRequest?: string
   userAgent: string
   xRequestedWith?: string
   referer: string

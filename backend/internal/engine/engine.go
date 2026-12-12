@@ -352,6 +352,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 		Verdict:          "allowed",
 		VerdictReason:    verdictReason,
 		Cost:             camp.CostValue,
+		RawRequest:       captureRawHTTPRequest(r),
 	}
 
 	if det.IsBot {
@@ -542,7 +543,7 @@ func (e *Engine) insertClicksBatch(ctx context.Context, rows []models.ClickEvent
 			sub_id_1, sub_id_2, sub_id_3, sub_id_4, sub_id_5, keyword,
 			is_unique_campaign, is_unique_stream, is_unique_global,
 			is_bot, is_proxy, is_empty_referer, lp_viewed, lp_clicked,
-			verdict, verdict_reason, destination, cost, latency_ms
+			verdict, verdict_reason, destination, cost, latency_ms, raw_request
 		)`)
 	if err != nil {
 		return err
@@ -556,7 +557,7 @@ func (e *Engine) insertClicksBatch(ctx context.Context, rows []models.ClickEvent
 			r.SubID1, r.SubID2, r.SubID3, r.SubID4, r.SubID5, r.Keyword,
 			r.IsUniqueCampaign, r.IsUniqueStream, r.IsUniqueGlobal,
 			r.IsBot, r.IsProxy, r.IsEmptyReferer, r.LPViewed, uint8(0),
-			r.Verdict, r.VerdictReason, r.Destination, r.Cost, r.LatencyMs,
+			r.Verdict, r.VerdictReason, r.Destination, r.Cost, r.LatencyMs, r.RawRequest,
 		); err != nil {
 			return err
 		}
@@ -627,6 +628,43 @@ func replaceMacros(raw string, ev models.ClickEvent, q url.Values) string {
 		"{gclid}", url.QueryEscape(q.Get("gclid")),
 	)
 	return replacer.Replace(raw)
+}
+
+func captureRawHTTPRequest(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	headers := make(map[string]string, len(r.Header))
+	for k, vals := range r.Header {
+		lk := strings.ToLower(k)
+		if lk == "cookie" || lk == "authorization" {
+			headers[k] = "(скрыто)"
+			continue
+		}
+		headers[k] = strings.Join(vals, ", ")
+	}
+	query := make(map[string]string)
+	for k, vals := range r.URL.Query() {
+		query[k] = strings.Join(vals, ", ")
+	}
+	payload := map[string]any{
+		"method":     r.Method,
+		"host":       r.Host,
+		"path":       r.URL.Path,
+		"rawQuery":   r.URL.RawQuery,
+		"proto":      r.Proto,
+		"remoteAddr": r.RemoteAddr,
+		"query":      query,
+		"headers":    headers,
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	if len(b) > 8192 {
+		return string(b[:8192])
+	}
+	return string(b)
 }
 
 func boolU8(b bool) uint8 {

@@ -340,7 +340,7 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 			c.device_type, c.device_model, c.os, c.browser, c.language,
 			c.user_agent, c.x_requested_with, c.referer, c.site,
 			c.sub_id_1, c.sub_id_2, c.sub_id_3, c.sub_id_4, c.sub_id_5, c.keyword,
-			c.verdict, c.verdict_reason, c.destination, c.cost, c.latency_ms,
+			c.verdict, c.verdict_reason, c.destination, c.cost, c.latency_ms, c.raw_request,
 			toUInt64(ifNull(cv.conv_cnt, 0)) AS conversions,
 			ifNull(cv.rev_conf, 0) AS revenue,
 			ifNull(cv.conv_status, '') AS conv_status
@@ -373,7 +373,7 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 			&ev.DeviceType, &ev.DeviceModel, &ev.OS, &ev.Browser, &ev.Language,
 			&ev.UserAgent, &ev.XRequestedWith, &ev.Referer, &ev.Site,
 			&ev.SubID1, &ev.SubID2, &ev.SubID3, &ev.SubID4, &ev.SubID5, &ev.Keyword,
-			&ev.Verdict, &ev.VerdictReason, &ev.Destination, &ev.Cost, &ev.LatencyMs,
+			&ev.Verdict, &ev.VerdictReason, &ev.Destination, &ev.Cost, &ev.LatencyMs, &ev.RawRequest,
 			&ev.Conversions, &ev.Revenue, &ev.ConversionStatus,
 		); err == nil {
 			ev.Timestamp = ev.Timestamp.In(sysLoc)
