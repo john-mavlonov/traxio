@@ -1,5 +1,54 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Search, X, Plus } from 'lucide-react'
+
+function usePortalDropdown(
+  anchorRef: React.RefObject<HTMLElement | null>,
+  open: boolean,
+  minWidth = 200,
+) {
+  const [style, setStyle] = useState<React.CSSProperties>({})
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const update = () => {
+      const el = anchorRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const width = Math.max(rect.width, minWidth)
+      const left = Math.min(rect.left, Math.max(8, window.innerWidth - width - 8))
+      const spaceBelow = window.innerHeight - rect.bottom
+      const spaceAbove = rect.top
+      const openUp = spaceBelow < 260 && spaceAbove > spaceBelow
+      if (openUp) {
+        setStyle({
+          position: 'fixed',
+          left,
+          bottom: window.innerHeight - rect.top + 6,
+          width,
+          zIndex: 9999,
+        })
+      } else {
+        setStyle({
+          position: 'fixed',
+          left,
+          top: rect.bottom + 6,
+          width,
+          zIndex: 9999,
+        })
+      }
+    }
+    update()
+    window.addEventListener('scroll', update, true)
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('resize', update)
+    }
+  }, [anchorRef, open, minWidth])
+
+  return style
+}
 
 export interface SelectOption {
   value: string
@@ -30,10 +79,17 @@ export function CustomSelect({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const portalStyle = usePortalDropdown(rootRef, open, 200)
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      if (
+        rootRef.current &&
+        !rootRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         setOpen(false)
       }
     }
@@ -81,53 +137,59 @@ export function CustomSelect({
         />
       </button>
 
-      {open && (
-        <div className="absolute left-0 right-0 min-w-[200px] mt-1.5 z-50 bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-          {searchable && (
-            <div className="p-2 border-b border-[#1E2638]">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  autoFocus
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Поиск..."
-                  className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
-                />
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={portalStyle}
+            className="bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+          >
+            {searchable && (
+              <div className="p-2 border-b border-[#1E2638]">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    autoFocus
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Поиск..."
+                    className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                  />
+                </div>
               </div>
-            </div>
-          )}
-
-          <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
-            {filtered.length === 0 ? (
-              <div className="px-3 py-3 text-center text-[12px] text-slate-500">Ничего не найдено</div>
-            ) : (
-              filtered.map((opt) => {
-                const isSelected = opt.value === value
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      onChange(opt.value)
-                      setOpen(false)
-                      setQuery('')
-                    }}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-[13px] transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#3B82F6]/15 text-[#60A5FA] font-medium'
-                        : 'text-slate-200 hover:bg-[#161C2C]'
-                    }`}
-                  >
-                    <span className="truncate">{opt.label}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" />}
-                  </button>
-                )
-              })
             )}
-          </div>
-        </div>
-      )}
+
+            <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+              {filtered.length === 0 ? (
+                <div className="px-3 py-3 text-center text-[12px] text-slate-500">Ничего не найдено</div>
+              ) : (
+                filtered.map((opt) => {
+                  const isSelected = opt.value === value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        onChange(opt.value)
+                        setOpen(false)
+                        setQuery('')
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-[13px] transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#3B82F6]/15 text-[#60A5FA] font-medium'
+                          : 'text-slate-200 hover:bg-[#161C2C]'
+                      }`}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" />}
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
@@ -159,10 +221,17 @@ export function MultiSelect({
   const [customLabel, setCustomLabel] = useState('')
   const [customValue, setCustomValue] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const portalStyle = usePortalDropdown(rootRef, open, 240)
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      if (
+        rootRef.current &&
+        !rootRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         setOpen(false)
         setAddingCustom(false)
       }
@@ -282,8 +351,13 @@ export function MultiSelect({
         </div>
       </div>
 
-      {open && (
-        <div className="absolute left-0 right-0 mt-1.5 z-50 bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl overflow-hidden">
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={portalStyle}
+            className="bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl overflow-hidden"
+          >
           <div className="p-2 border-b border-[#1E2638]">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -402,7 +476,8 @@ export function MultiSelect({
               )}
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )
