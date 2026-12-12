@@ -22,6 +22,14 @@ import { CustomSelect } from '../components/ui/CustomSelect'
 import { DateRangePicker, type DateRange } from '../components/ui/DateRangePicker'
 import { DashboardPreferencesModal } from '../components/DashboardPreferencesModal'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
+import {
+  BrowserIcon,
+  ConnectionIcon,
+  CountryBadge,
+  DeviceIcon,
+  OSIcon,
+  XRWIcon,
+} from '../components/ui/MetaIcons'
 import { api } from '../api/client'
 
 interface DashboardPageProps {
@@ -676,7 +684,15 @@ export function DashboardPage({
                               }`}
                             >
                               <td className="py-2.5 px-4 font-medium text-slate-200 whitespace-nowrap max-w-[180px] truncate">
-                                {displayName}
+                                {entityKey === 'countries' ? (
+                                  <CountryBadge code={row.name} />
+                                ) : entityKey === 'devices' ? (
+                                  <DeviceIcon value={row.name} />
+                                ) : entityKey === 'connections' ? (
+                                  <ConnectionIcon value={row.name} />
+                                ) : (
+                                  displayName
+                                )}
                               </td>
                               {preferences.topColumns.map((colKey) => {
                                 const cell = computeMetricValue(colKey, row)
@@ -788,14 +804,14 @@ export function DashboardPage({
                             )
                           case 'os':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
-                                {fmtVal(log.os)}
+                              <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                                <OSIcon value={log.os} />
                               </td>
                             )
                           case 'browser':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
-                                {fmtVal(log.browser)}
+                              <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                                <BrowserIcon value={log.browser} />
                               </td>
                             )
                           case 'ip':
@@ -806,8 +822,8 @@ export function DashboardPage({
                             )
                           case 'country':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-300 whitespace-nowrap">
-                                {fmtVal(log.country)}
+                              <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                                <CountryBadge code={log.country} />
                               </td>
                             )
                           case 'region':
@@ -830,8 +846,8 @@ export function DashboardPage({
                             )
                           case 'device_type':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
-                                {fmtVal(log.device)}
+                              <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                                <DeviceIcon value={log.device} />
                               </td>
                             )
                           case 'device_model':
@@ -854,14 +870,14 @@ export function DashboardPage({
                             )
                           case 'connection_type':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
-                                {fmtVal(log.connectionType)}
+                              <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                                <ConnectionIcon value={log.connectionType} />
                               </td>
                             )
                           case 'x_requested_with':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-[11.5px] text-slate-400 whitespace-nowrap max-w-[180px] truncate">
-                                {log.xRequestedWith || '—'}
+                              <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                                <XRWIcon value={log.xRequestedWith} />
                               </td>
                             )
                           case 'bot':

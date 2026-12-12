@@ -3,6 +3,7 @@ import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw } from 'lucide-react
 import { api, getAuthToken } from '../api/client'
 import type { ClickLogEntry } from '../types/traxio'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
+import { BrowserIcon, CountryBadge, DeviceIcon, OSIcon } from '../components/ui/MetaIcons'
 import { useHashTab } from '../hooks/useHashTab'
 
 const fmt = (v?: string) => (!v || v === '__unknown__' ? 'Неизвестный' : v)
@@ -244,16 +245,20 @@ export function LogsPage() {
                         )}
                       </td>
                       <td className="py-3 px-3 font-mono text-slate-200 whitespace-nowrap">
-                        <span className="px-1.5 py-0.5 mr-1.5 rounded bg-[#0A0D14] border border-[#1E2638] text-[11px] text-slate-300">
-                          {fmt(entry.country)}
-                        </span>
-                        {entry.ip}
+                        <div className="inline-flex items-center gap-2">
+                          <CountryBadge code={entry.country} />
+                          <span>{entry.ip}</span>
+                        </div>
                       </td>
                       <td className="py-3 px-3 text-slate-400 whitespace-nowrap max-w-[180px] truncate">
                         {fmt(entry.isp)}
                       </td>
-                      <td className="py-3 px-3 text-slate-300 whitespace-nowrap">
-                        {fmt(entry.device)} · {fmt(entry.os)}
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <DeviceIcon value={entry.device} />
+                          <OSIcon value={entry.os} />
+                          <BrowserIcon value={entry.browser} />
+                        </div>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div className="text-slate-200 font-medium">{entry.campaign}</div>

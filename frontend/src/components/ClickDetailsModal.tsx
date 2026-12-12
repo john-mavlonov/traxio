@@ -17,6 +17,14 @@ import {
   Link2,
 } from 'lucide-react'
 import { api } from '../api/client'
+import {
+  BrowserIcon,
+  ConnectionIcon,
+  CountryBadge,
+  DeviceIcon,
+  OSIcon,
+  XRWIcon,
+} from './ui/MetaIcons'
 
 interface ClickDetailsModalProps {
   click: any | null
@@ -241,16 +249,18 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                     <Globe className="w-3.5 h-3.5" />
                     Сеть и Гео (GeoLite2)
                   </div>
-                  {[
-                    ['IP-адрес', click.ip || '—'],
-                    ['Страна', fmt(click.country)],
-                    ['Регион', fmt(click.region)],
-                    ['Город', fmt(click.city)],
-                    ['ISP / Провайдер', fmt(click.isp)],
-                    ['Мобильный оператор', fmt(click.mobileOperator)],
-                    ['Тип соединения', fmt(click.connectionType)],
-                  ].map(([k, v]) => (
-                    <div key={k} className="flex items-start justify-between gap-3">
+                  {(
+                    [
+                      ['IP-адрес', click.ip || '—'],
+                      ['Страна', <CountryBadge key="c" code={click.country} />],
+                      ['Регион', fmt(click.region)],
+                      ['Город', fmt(click.city)],
+                      ['ISP / Провайдер', fmt(click.isp)],
+                      ['Мобильный оператор', fmt(click.mobileOperator)],
+                      ['Тип соединения', <ConnectionIcon key="ct" value={click.connectionType} />],
+                    ] as [string, React.ReactNode][]
+                  ).map(([k, v]) => (
+                    <div key={k} className="flex items-center justify-between gap-3">
                       <span className="text-slate-500 shrink-0">{k}</span>
                       <span className="text-slate-200 font-medium text-right break-all">{v}</span>
                     </div>
@@ -263,14 +273,16 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                     <Smartphone className="w-3.5 h-3.5" />
                     Устройство и браузер
                   </div>
-                  {[
-                    ['Тип устройства', fmt(click.device)],
-                    ['Модель устройства', fmt(click.deviceModel)],
-                    ['Операционная система', fmt(click.os)],
-                    ['Браузер', fmt(click.browser)],
-                    ['Язык браузера', fmt(click.language)],
-                  ].map(([k, v]) => (
-                    <div key={k} className="flex items-start justify-between gap-3">
+                  {(
+                    [
+                      ['Тип устройства', <DeviceIcon key="dv" value={click.device} />],
+                      ['Модель устройства', fmt(click.deviceModel)],
+                      ['Операционная система', <OSIcon key="os" value={click.os} />],
+                      ['Браузер', <BrowserIcon key="br" value={click.browser} />],
+                      ['Язык браузера', fmt(click.language)],
+                    ] as [string, React.ReactNode][]
+                  ).map(([k, v]) => (
+                    <div key={k} className="flex items-center justify-between gap-3">
                       <span className="text-slate-500 shrink-0">{k}</span>
                       <span className="text-slate-200 font-medium text-right break-all">{v}</span>
                     </div>
@@ -283,18 +295,20 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                     <Tag className="w-3.5 h-3.5" />
                     Параметры и Sub ID
                   </div>
-                  {[
-                    ['Sub ID 1', click.subId1 || '—'],
-                    ['Sub ID 2', click.subId2 || '—'],
-                    ['Sub ID 3', click.subId3 || '—'],
-                    ['Sub ID 4', click.subId4 || '—'],
-                    ['Sub ID 5', click.subId5 || '—'],
-                    ['Keyword', click.keyword || '—'],
-                    ['Site / Площадка', click.site || '—'],
-                    ['X-Requested-With', click.xRequestedWith || '(пусто)'],
-                    ['Referer', click.referer || '(пусто)'],
-                  ].map(([k, v]) => (
-                    <div key={k} className="flex items-start justify-between gap-3">
+                  {(
+                    [
+                      ['Sub ID 1', click.subId1 || '—'],
+                      ['Sub ID 2', click.subId2 || '—'],
+                      ['Sub ID 3', click.subId3 || '—'],
+                      ['Sub ID 4', click.subId4 || '—'],
+                      ['Sub ID 5', click.subId5 || '—'],
+                      ['Keyword', click.keyword || '—'],
+                      ['Site / Площадка', click.site || '—'],
+                      ['X-Requested-With', <XRWIcon key="xrw" value={click.xRequestedWith} />],
+                      ['Referer', click.referer || '(пусто)'],
+                    ] as [string, React.ReactNode][]
+                  ).map(([k, v]) => (
+                    <div key={k} className="flex items-center justify-between gap-3">
                       <span className="text-slate-500 shrink-0">{k}</span>
                       <span className="text-slate-200 font-mono text-[12px] text-right break-all">{v}</span>
                     </div>
