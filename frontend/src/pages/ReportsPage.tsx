@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, Play, Layers } from 'lucide-react'
+import { Download, Play, Layers, ArrowUp, ArrowDown } from 'lucide-react'
 import { CustomSelect, type SelectOption } from '../components/ui/CustomSelect'
 import type { DateRange } from '../components/ui/DateRangePicker'
 import { api } from '../api/client'
@@ -41,6 +41,26 @@ export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
   const [rows, setRows] = useState<ReportRow[]>([])
   const [queryMs, setQueryMs] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [sortCol, setSortCol] = useState<keyof ReportRow>('clicks')
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc')
+
+  const toggleSort = (col: keyof ReportRow) => {
+    if (sortCol === col) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))
+    } else {
+      setSortCol(col)
+      setSortDir(col === 'group' ? 'asc' : 'desc')
+    }
+  }
+
+  const sortedRows = [...rows].sort((a, b) => {
+    if (sortCol === 'group') {
+      return sortDir === 'asc' ? a.group.localeCompare(b.group, 'ru') : b.group.localeCompare(a.group, 'ru')
+    }
+    return sortDir === 'asc'
+      ? Number(a[sortCol]) - Number(b[sortCol])
+      : Number(b[sortCol]) - Number(a[sortCol])
+  })
 
   const runReport = () => {
     setLoading(true)
@@ -134,29 +154,52 @@ export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                <th className="py-3 px-4 whitespace-nowrap">
-                  {g1} → {g2} → {g3}
-                </th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Клики</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Уники</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Боты %</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Лиды</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">CR</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Расход</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Доход</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Профит</th>
-                <th className="py-3 px-4 text-right whitespace-nowrap">ROI</th>
+                {(
+                  [
+                    { id: 'group', label: `${g1} → ${g2} → ${g3}`, align: 'left', px: 'px-4' },
+                    { id: 'clicks', label: 'Клики', align: 'right', px: 'px-3' },
+                    { id: 'unique', label: 'Уники', align: 'right', px: 'px-3' },
+                    { id: 'botsPercent', label: 'Боты %', align: 'right', px: 'px-3' },
+                    { id: 'leads', label: 'Лиды', align: 'right', px: 'px-3' },
+                    { id: 'cr', label: 'CR', align: 'right', px: 'px-3' },
+                    { id: 'cost', label: 'Расход', align: 'right', px: 'px-3' },
+                    { id: 'revenue', label: 'Доход', align: 'right', px: 'px-3' },
+                    { id: 'profit', label: 'Профит', align: 'right', px: 'px-3' },
+                    { id: 'roi', label: 'ROI', align: 'right', px: 'px-4' },
+                  ] as { id: keyof ReportRow; label: string; align: 'left' | 'right'; px: string }[]
+                ).map((c) => {
+                  const isSorted = sortCol === c.id
+                  return (
+                    <th
+                      key={c.id}
+                      onClick={() => toggleSort(c.id)}
+                      className={`py-3 ${c.px} ${c.align === 'right' ? 'text-right' : 'text-left'} whitespace-nowrap cursor-pointer select-none transition-colors ${
+                        isSorted ? 'text-white' : 'hover:text-slate-200'
+                      }`}
+                    >
+                      <span className={`inline-flex items-center gap-1 ${c.align === 'right' ? 'justify-end' : ''}`}>
+                        <span>{c.label}</span>
+                        {isSorted &&
+                          (sortDir === 'desc' ? (
+                            <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                          ) : (
+                            <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                          ))}
+                      </span>
+                    </th>
+                  )
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E2638]/70 text-[12.5px] font-mono tabular-nums">
-              {rows.length === 0 ? (
+              {sortedRows.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="py-10 text-center font-sans text-[13px] text-slate-500">
                     Нет данных за выбранный период
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => (
+                sortedRows.map((r) => (
                   <tr key={r.group} className="hover:bg-[#161C2C]/70 transition-colors">
                     <td className="py-3 px-4 font-sans font-medium text-slate-200 whitespace-nowrap">
                       {r.group.replace(/__unknown__/g, 'Неизвестный')}

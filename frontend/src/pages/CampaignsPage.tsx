@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Search, Copy, Check, ArrowRight, Layers, ShieldCheck, Settings2, ExternalLink, DollarSign } from 'lucide-react'
+import { Plus, Search, Copy, Check, ArrowRight, Layers, ShieldCheck, Settings2, ExternalLink, DollarSign, ArrowUp, ArrowDown } from 'lucide-react'
 import type { Campaign } from '../types/traxio'
 import {
   ColumnsSelectorModal,
@@ -9,7 +9,7 @@ import {
 import { CustomSelect } from '../components/ui/CustomSelect'
 import { NumberInput } from '../components/ui/NumberInput'
 import { buildTrackingUrl } from '../utils/url'
-import { KEITARO_STAT_COLUMNS, renderKeitaroStatCell } from '../utils/keitaroColumns'
+import { KEITARO_STAT_COLUMNS, getKeitaroStatNumeric, renderKeitaroStatCell } from '../utils/keitaroColumns'
 import { api } from '../api/client'
 
 interface CampaignsPageProps {
@@ -78,6 +78,18 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
         c.source.toLowerCase().includes(search.toLowerCase()) ||
         (c.groupName || '').toLowerCase().includes(search.toLowerCase())),
   )
+
+  const [sortCol, setSortCol] = useState<string>('clicks')
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc')
+
+  const toggleSort = (colId: string) => {
+    if (sortCol === colId) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))
+    } else {
+      setSortCol(colId)
+      setSortDir(colId === 'name' || colId === 'group' || colId === 'domain' || colId === 'source' ? 'asc' : 'desc')
+    }
+  }
 
   const copyLink = (e: React.MouseEvent, c: Campaign) => {
     e.stopPropagation()
@@ -189,29 +201,77 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                <th className="py-3 px-4 whitespace-nowrap">Кампания</th>
+                <th
+                  onClick={() => toggleSort('name')}
+                  className={`py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
+                    sortCol === 'name' ? 'text-white' : 'hover:text-slate-200'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <span>Кампания</span>
+                    {sortCol === 'name' &&
+                      (sortDir === 'desc' ? (
+                        <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                      ) : (
+                        <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                      ))}
+                  </span>
+                </th>
                 {selectedCols.map((colId) => {
                   const col = colMap.get(colId)
                   if (!col) return null
+                  const isSorted = sortCol === colId
                   return (
                     <th
                       key={colId}
-                      className={`py-3 px-4 whitespace-nowrap ${
+                      onClick={() => toggleSort(colId)}
+                      className={`py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
                         col.align === 'right'
                           ? 'text-right'
                           : col.align === 'center'
                             ? 'text-center'
                             : 'text-left'
-                      }`}
+                      } ${isSorted ? 'text-white' : 'hover:text-slate-200'}`}
                     >
-                      {col.label}
+                      <span
+                        className={`inline-flex items-center gap-1 ${
+                          col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : ''
+                        }`}
+                      >
+                        <span>{col.label}</span>
+                        {isSorted &&
+                          (sortDir === 'desc' ? (
+                            <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                          ) : (
+                            <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                          ))}
+                      </span>
                     </th>
                   )
                 })}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E2638]/70 text-[13px]">
-              {filtered.map((c) => {
+              {[...filtered]
+                .sort((a, b) => {
+                  if (sortCol === 'name') {
+                    return sortDir === 'asc' ? a.name.localeCompare(b.name, 'ru') : b.name.localeCompare(a.name, 'ru')
+                  }
+                  if (sortCol === 'group' || sortCol === 'domain' || sortCol === 'source' || sortCol === 'status') {
+                    const av = String((a as any)[sortCol] ?? '')
+                    const bv = String((b as any)[sortCol] ?? '')
+                    return sortDir === 'asc' ? av.localeCompare(bv, 'ru') : bv.localeCompare(av, 'ru')
+                  }
+                  if (sortCol === 'streams') {
+                    return sortDir === 'asc'
+                      ? a.streams.length - b.streams.length
+                      : b.streams.length - a.streams.length
+                  }
+                  const av = getKeitaroStatNumeric(sortCol, a)
+                  const bv = getKeitaroStatNumeric(sortCol, b)
+                  return sortDir === 'asc' ? av - bv : bv - av
+                })
+                .map((c) => {
                 const hasCloak = c.streams.some((s) => s.type === 'forced')
                 return (
                   <tr

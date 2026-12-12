@@ -9,7 +9,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts'
-import { Sliders, Megaphone, ShieldCheck, ShieldAlert, ArrowUpRight, RefreshCw } from 'lucide-react'
+import { Sliders, Megaphone, ShieldCheck, ShieldAlert, ArrowUpRight, RefreshCw, ArrowUp, ArrowDown } from 'lucide-react'
 import type { Campaign, ClickLogEntry } from '../types/traxio'
 import {
   ALL_METRICS_OPTIONS,
@@ -289,6 +289,24 @@ export function DashboardPage({
   const [selectedClick, setSelectedClick] = useState<any | null>(null)
   const [data, setData] = useState<LiveDashboardData>(EMPTY_DASHBOARD)
   const [loading, setLoading] = useState(false)
+  const [topSorts, setTopSorts] = useState<Record<string, { key: string; dir: 'desc' | 'asc' }>>({})
+
+  const toggleTopSort = (entityKey: string, colKey: string) => {
+    setTopSorts((prev) => {
+      const defKey = preferences.topColumns[0] || 'clicks'
+      const cur = prev[entityKey] ?? { key: defKey, dir: 'desc' as const }
+      if (cur.key === colKey) {
+        return { ...prev, [entityKey]: { key: colKey, dir: cur.dir === 'desc' ? 'asc' : 'desc' } }
+      }
+      return { ...prev, [entityKey]: { key: colKey, dir: colKey === '__name__' ? 'asc' : 'desc' } }
+    })
+  }
+
+  const parseMetricNum = (text: string): number => {
+    const cleaned = text.replace(/[^\d.,-]/g, '').replace(',', '.')
+    const n = parseFloat(cleaned)
+    return Number.isFinite(n) ? n : 0
+  }
 
   const loadDashboard = () => {
     setLoading(true)
@@ -575,21 +593,65 @@ export function DashboardPage({
                 </div>
 
                 <div className="overflow-x-auto">
+                  {(() => {
+                    const defaultSortKey = preferences.topColumns[0] || 'clicks'
+                    const activeSort = topSorts[entityKey] ?? { key: defaultSortKey, dir: 'desc' as const }
+                    const sortedRows = [...rows].sort((a, b) => {
+                      if (activeSort.key === '__name__') {
+                        const an = a.name === '__unknown__' ? 'Неизвестный' : a.name
+                        const bn = b.name === '__unknown__' ? 'Неизвестный' : b.name
+                        return activeSort.dir === 'asc'
+                          ? an.localeCompare(bn, 'ru')
+                          : bn.localeCompare(an, 'ru')
+                      }
+                      const av = parseMetricNum(computeMetricValue(activeSort.key, a).text)
+                      const bv = parseMetricNum(computeMetricValue(activeSort.key, b).text)
+                      return activeSort.dir === 'asc' ? av - bv : bv - av
+                    })
+                    return (
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#1E2638] text-[11px] font-medium text-slate-400 uppercase">
-                        <th className="py-2.5 px-4 whitespace-nowrap">{title}</th>
-                        {preferences.topColumns.map((colKey) => (
-                          <th key={colKey} className="py-2.5 px-3 text-right whitespace-nowrap">
-                            {metricLabelMap.get(colKey)?.sublabel ||
-                              metricLabelMap.get(colKey)?.label ||
-                              colKey}
-                          </th>
-                        ))}
+                        <th
+                          onClick={() => toggleTopSort(entityKey, '__name__')}
+                          className="py-2.5 px-4 whitespace-nowrap cursor-pointer select-none hover:text-white transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <span>{title}</span>
+                            {activeSort.key === '__name__' &&
+                              (activeSort.dir === 'desc' ? (
+                                <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                              ) : (
+                                <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                              ))}
+                          </span>
+                        </th>
+                        {preferences.topColumns.map((colKey) => {
+                          const isSorted = activeSort.key === colKey
+                          return (
+                            <th
+                              key={colKey}
+                              onClick={() => toggleTopSort(entityKey, colKey)}
+                              className={`py-2.5 px-3 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
+                                isSorted ? 'text-white' : 'hover:text-slate-200'
+                              }`}
+                            >
+                              <span className="inline-flex items-center justify-end gap-1">
+                                <span>{metricLabelMap.get(colKey)?.label || colKey}</span>
+                                {isSorted &&
+                                  (activeSort.dir === 'desc' ? (
+                                    <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                                  ) : (
+                                    <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                                  ))}
+                              </span>
+                            </th>
+                          )
+                        })}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#1E2638]/60 text-[12.5px]">
-                      {rows.length === 0 ? (
+                      {sortedRows.length === 0 ? (
                         <tr>
                           <td
                             colSpan={preferences.topColumns.length + 1}
@@ -599,7 +661,7 @@ export function DashboardPage({
                           </td>
                         </tr>
                       ) : (
-                        rows.map((row) => {
+                        sortedRows.map((row) => {
                           const matchedCamp =
                             entityKey === 'campaigns'
                               ? campaigns.find((c) => c.name === row.name)
@@ -641,6 +703,8 @@ export function DashboardPage({
                       )}
                     </tbody>
                   </table>
+                    )
+                  })()}
                 </div>
               </div>
             )

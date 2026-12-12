@@ -187,3 +187,62 @@ export function renderKeitaroStatCell(colId: string, item: Record<string, any>):
       return '—'
   }
 }
+
+export function getKeitaroStatNumeric(colId: string, item: Record<string, any>): number {
+  const clicks = Number(item.clicks ?? 0)
+  const unique = Number(item.uniqueClicks ?? item.unique ?? 0)
+  const bots = Number(item.botsCount ?? item.bots ?? 0)
+  const conversions = Number(item.conversions ?? item.leads ?? 0)
+  const sales = Number(item.sales ?? 0)
+  const deposits = Number(item.deposits ?? 0)
+  const rejected = Number(item.rejected ?? 0)
+  const cost = Number(item.cost ?? 0)
+  const revenue = Number(item.revenue ?? 0)
+  const revAll = Number(item.revenueAll ?? revenue)
+  const profit = Number(item.profit ?? revenue - cost)
+  const safeClicks = Math.max(clicks, 1)
+  const safeUnique = Math.max(unique, 1)
+
+  switch (colId) {
+    case 'clicks': return clicks
+    case 'unique': return unique
+    case 'unique_pct': return clicks > 0 ? (unique / clicks) * 100 : 0
+    case 'bots': return bots
+    case 'bots_pct': return Number(item.botsPercent ?? (clicks > 0 ? (bots / clicks) * 100 : 0))
+    case 'proxies': return Number(item.proxies ?? 0)
+    case 'empty_referrers': return Number(item.emptyReferrers ?? 0)
+    case 'lp_views': return Number(item.lpViews ?? 0)
+    case 'lp_clicks': return Number(item.lpClicks ?? 0)
+    case 'lp_ctr': return Number(item.lpCtr ?? 0)
+    case 'conversions': return conversions
+    case 'registrations': return Number(item.registrations ?? 0)
+    case 'leads': return Number(item.leads ?? 0)
+    case 'sales': return sales
+    case 'deposits': return deposits
+    case 'rejected': return rejected
+    case 'trash': return Number(item.trash ?? 0)
+    case 'approve_pct': return sales + rejected > 0 ? (sales / (sales + rejected)) * 100 : 0
+    case 'cr': return clicks > 0 ? (conversions / clicks) * 100 : 0
+    case 'cr_sales': return clicks > 0 ? (sales / clicks) * 100 : 0
+    case 'cr_deposits': return clicks > 0 ? (deposits / clicks) * 100 : 0
+    case 'cr_hold': return clicks > 0 ? (Number(item.leads ?? 0) / clicks) * 100 : 0
+    case 'cr_regs': return clicks > 0 ? (Number(item.registrations ?? 0) / clicks) * 100 : 0
+    case 'cpc': return clicks > 0 ? cost / safeClicks : 0
+    case 'epc': return clicks > 0 ? revenue / safeClicks : 0
+    case 'uepc': return unique > 0 ? revenue / safeUnique : 0
+    case 'epc_all': return clicks > 0 ? revAll / safeClicks : 0
+    case 'uepc_all': return unique > 0 ? revAll / safeUnique : 0
+    case 'epc_hold': return clicks > 0 ? Number(item.revenueHold ?? 0) / safeClicks : 0
+    case 'cost': return cost
+    case 'revenue': return revenue
+    case 'revenue_all': return revAll
+    case 'revenue_hold': return Number(item.revenueHold ?? 0)
+    case 'revenue_rejected': return Number(item.revenueRejected ?? 0)
+    case 'revenue_trash': return Number(item.revenueTrash ?? 0)
+    case 'profit': return profit
+    case 'profit_all': return revAll - cost
+    case 'roi': return Number(item.roi ?? (cost > 0 ? (profit / cost) * 100 : 0))
+    case 'roi_all': return cost > 0 ? ((revAll - cost) / cost) * 100 : 0
+    default: return 0
+  }
+}

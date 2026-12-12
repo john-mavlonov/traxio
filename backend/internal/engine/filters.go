@@ -101,9 +101,9 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 	case "referrer":
 		return matchPatternList(d.Referer, f.Value)
 	case "sub_id_1":
-		return matchPatternList(in.Query.Get("sub_id_1"), f.Value)
+		return matchPatternList(firstQueryParam(in.Query, "sub_id_1", "sub1", "s1"), f.Value)
 	case "sub_id_2":
-		return matchPatternList(in.Query.Get("sub_id_2"), f.Value)
+		return matchPatternList(firstQueryParam(in.Query, "sub_id_2", "sub2", "s2"), f.Value)
 	case "parameter":
 		return matchCustomParameter(in.Query, f.Value)
 	case "uniqueness":
@@ -226,6 +226,15 @@ func matchPatternList(actual, rawPatterns string) bool {
 		}
 	}
 	return false
+}
+
+func firstQueryParam(q url.Values, keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(q.Get(k)); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func matchCustomParameter(q url.Values, raw string) bool {
