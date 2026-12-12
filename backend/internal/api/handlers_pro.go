@@ -498,19 +498,131 @@ func (s *Server) handleUpdateCosts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "clicks": clickCount, "cpc": cpc})
 }
 
-/* ==================== BOTDB STATUS & REFRESH (#3) ==================== */
+/* ==================== BOTDB STATUS, REFRESH & CUSTOM RULES (#3+) ==================== */
+func (s *Server) LoadCustomBotDBFromPG(ctx context.Context) {
+	var uas, ips string
+	_ = s.store.PG.QueryRow(ctx, `SELECT setting_value FROM system_settings WHERE setting_key='custom_bot_uas'`).Scan(&uas)
+	_ = s.store.PG.QueryRow(ctx, `SELECT setting_value FROM system_settings WHERE setting_key='custom_bot_ips'`).Scan(&ips)
+	s.engine.Detector().BotDB.SetCustomRules(uas, ips)
+}
+
 func (s *Server) handleBotDBStatus(w http.ResponseWriter, r *http.Request) {
-	count, updated := s.engine.Detector().BotDB.Stats()
+	tor, crawlers, cUA, cIP, updated := s.engine.Detector().BotDB.FullStats()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"torNodes":  count,
-		"updatedAt": updated,
+		"torNodes":        tor,
+		"crawlerPatterns": crawlers,
+		"customUAs":       cUA,
+		"customIPs":       cIP,
+		"updatedAt":       updated,
 	})
 }
 
 func (s *Server) handleBotDBRefresh(w http.ResponseWriter, r *http.Request) {
-	count := s.engine.Detector().BotDB.Refresh(r.Context())
-	s.recordAudit(r.Context(), r, "refresh_botdb", "BotDB", fmt.Sprintf("Загружено %d Tor-узлов", count))
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "torNodes": count})
+	_ = s.engine.Detector().BotDB.Refresh(r.Context())
+	tor, crawlers, cUA, cIP, updated := s.engine.Detector().BotDB.FullStats()
+	s.recordAudit(r.Context(), r, "refresh_botdb", "BotDB", fmt.Sprintf("Tor: %d, Crawler UA: %d", tor, crawlers))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":              true,
+		"torNodes":        tor,
+		"crawlerPatterns": crawlers,
+		"customUAs":       cUA,
+		"customIPs":       cIP,
+		"updatedAt":       updated,
+	})
+}
+
+func (s *Server) handleGetBotDBRules(w http.ResponseWriter, r *http.Request) {
+	var uas, ips string
+	_ = s.store.PG.QueryRow(r.Context(), `SELECT setting_value FROM system_settings WHERE setting_key='custom_bot_uas'`).Scan(&uas)
+	_ = s.store.PG.QueryRow(r.Context(), `SELECT setting_value FROM system_settings WHERE setting_key='custom_bot_ips'`).Scan(&ips)
+	tor, crawlers, cUA, cIP, updated := s.engine.Detector().BotDB.FullStats()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"customUAsRaw":    uas,
+		"customIPsRaw":    ips,
+		"torNodes":        tor,
+		"crawlerPatterns": crawlers,
+		"customUAs":       cUA,
+		"customIPs":       cIP,
+		"updatedAt":       updated,
+	})
+}
+
+func (s *Server) handleSaveBotDBRules(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		CustomUAsRaw string `json:"customUAsRaw"`
+		CustomIPsRaw string `json:"customIPsRaw"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	for k, v := range map[string]string{
+		"custom_bot_uas": body.CustomUAsRaw,
+		"custom_bot_ips": body.CustomIPsRaw,
+	} {
+		_, _ = s.store.PG.Exec(r.Context(), `
+			INSERT INTO system_settings (setting_key, setting_value, updated_at)
+			VALUES ($1, $2, now())
+			ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = now()
+		`, k, v)
+	}
+	s.engine.Detector().BotDB.SetCustomRules(body.CustomUAsRaw, body.CustomIPsRaw)
+	tor, crawlers, cUA, cIP, updated := s.engine.Detector().BotDB.FullStats()
+	s.recordAudit(r.Context(), r, "save_botdb_rules", "BotDB", fmt.Sprintf("UA правил: %d, IP/CIDR: %d", cUA, cIP))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":              true,
+		"torNodes":        tor,
+		"crawlerPatterns": crawlers,
+		"customUAs":       cUA,
+		"customIPs":       cIP,
+		"updatedAt":       updated,
+	})
+}
+
+func (s *Server) handleQuickAddBotDB(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Kind  string `json:"kind"` // "ua" | "ip"
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Value) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Укажите значение для добавления"})
+		return
+	}
+	val := strings.TrimSpace(body.Value)
+	key := "custom_bot_uas"
+	if body.Kind == "ip" {
+		key = "custom_bot_ips"
+	}
+
+	var existing string
+	_ = s.store.PG.QueryRow(r.Context(), `SELECT setting_value FROM system_settings WHERE setting_key=$1`, key).Scan(&existing)
+
+	lines := []string{}
+	exists := false
+	for _, line := range strings.Split(existing, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" {
+			continue
+		}
+		if strings.EqualFold(t, val) {
+			exists = true
+		}
+		lines = append(lines, t)
+	}
+	if !exists {
+		lines = append(lines, val)
+	}
+	updatedRaw := strings.Join(lines, "\n")
+
+	_, _ = s.store.PG.Exec(r.Context(), `
+		INSERT INTO system_settings (setting_key, setting_value, updated_at)
+		VALUES ($1, $2, now())
+		ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = now()
+	`, key, updatedRaw)
+
+	s.LoadCustomBotDBFromPG(r.Context())
+	s.recordAudit(r.Context(), r, "quick_add_bot", body.Kind, val)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "alreadyExists": exists})
 }
 
 /* ==================== 2FA TOTP & AUDIT LOGS (#27) ==================== */

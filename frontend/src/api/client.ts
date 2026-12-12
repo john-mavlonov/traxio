@@ -77,8 +77,35 @@ export const api = {
     request<{ ok: boolean }>('/api/auth/2fa/enable', { method: 'POST', body: JSON.stringify({ code }) }),
   disable2FA: () => request<{ ok: boolean }>('/api/auth/2fa/disable', { method: 'POST' }),
   listAuditLogs: () => request<any[]>('/api/audit'),
-  getBotDBStatus: () => request<{ torNodes: number; updatedAt: string }>('/api/botdb/status'),
-  refreshBotDB: () => request<{ ok: boolean; torNodes: number }>('/api/botdb/refresh', { method: 'POST' }),
+  getBotDBStatus: () =>
+    request<{ torNodes: number; crawlerPatterns: number; customUAs: number; customIPs: number; updatedAt: string }>(
+      '/api/botdb/status',
+    ),
+  refreshBotDB: () =>
+    request<{ ok: boolean; torNodes: number; crawlerPatterns: number; customUAs: number; customIPs: number }>(
+      '/api/botdb/refresh',
+      { method: 'POST' },
+    ),
+  getBotDBRules: () =>
+    request<{
+      customUAsRaw: string
+      customIPsRaw: string
+      torNodes: number
+      crawlerPatterns: number
+      customUAs: number
+      customIPs: number
+      updatedAt: string
+    }>('/api/botdb/rules'),
+  saveBotDBRules: (payload: { customUAsRaw: string; customIPsRaw: string }) =>
+    request<{ ok: boolean; torNodes: number; crawlerPatterns: number; customUAs: number; customIPs: number }>(
+      '/api/botdb/rules',
+      { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+  quickAddBotDB: (kind: 'ua' | 'ip', value: string) =>
+    request<{ ok: boolean; alreadyExists: boolean }>('/api/botdb/quick-add', {
+      method: 'POST',
+      body: JSON.stringify({ kind, value }),
+    }),
   listPostbacks: () => request<any[]>('/api/postbacks'),
   updateCosts: (payload: { campaignId: string; from: string; to: string; totalCost: number; subId1?: string }) =>
     request<{ ok: boolean; clicks: number; cpc: number }>('/api/costs/update', {

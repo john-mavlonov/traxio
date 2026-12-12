@@ -120,6 +120,9 @@ func (s *Server) setupRoutes() {
 		api.Post("/costs/update", s.handleUpdateCosts)
 		api.Get("/botdb/status", s.handleBotDBStatus)
 		api.Post("/botdb/refresh", s.handleBotDBRefresh)
+		api.Get("/botdb/rules", s.handleGetBotDBRules)
+		api.Put("/botdb/rules", s.handleSaveBotDBRules)
+		api.Post("/botdb/quick-add", s.handleQuickAddBotDB)
 
 		// Campaigns & Streams
 		api.Get("/campaigns", s.handleListCampaigns)

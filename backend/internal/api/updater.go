@@ -15,7 +15,7 @@ import (
 )
 
 // AppVersion is injected at build time via -ldflags="-X traxio/internal/api.AppVersion=v1.0.0"
-var AppVersion = "v1.0.3"
+var AppVersion = "v1.0.4"
 
 const DefaultUpdateRepoURL = "https://github.com/john-mavlonov/traxio"
 

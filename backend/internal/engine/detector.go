@@ -381,13 +381,31 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		}
 	}
 
-	// Tor Exit Node check (DynamicBotDB)
-	if d.BotDB != nil && d.BotDB.IsTorExit(ipStr) {
-		ctx.IsProxy = true
-		ctx.IsBot = true
-		ctx.RiskScore += 60
-		ctx.ConnectionType = "Tor Exit Node"
-		ctx.BotReason = "IP в актуальной базе Tor Exit Nodes"
+	// DynamicBotDB checks (Tor Exit Nodes, Custom Bot IP/UA, External crawler-user-agents)
+	if d.BotDB != nil {
+		if d.BotDB.IsTorExit(ipStr) {
+			ctx.IsProxy = true
+			ctx.IsBot = true
+			ctx.RiskScore += 60
+			ctx.ConnectionType = "Tor Exit Node"
+			ctx.BotReason = "IP в актуальной базе Tor Exit Nodes"
+		}
+		if d.BotDB.MatchCustomIP(ipStr) {
+			ctx.IsBot = true
+			ctx.RiskScore += 75
+			ctx.BotReason = "IP в вашей кастомной базе ботов"
+		}
+		if !ctx.IsBot {
+			if matched, rule := d.BotDB.MatchCustomUA(ua); matched {
+				ctx.IsBot = true
+				ctx.RiskScore += 75
+				ctx.BotReason = "UA в вашей базе ботов: " + rule
+			} else if d.BotDB.MatchCrawlerUA(ua) {
+				ctx.IsBot = true
+				ctx.RiskScore += 60
+				ctx.BotReason = "Сигнатура из автобазы crawler-user-agents"
+			}
+		}
 	}
 
 	// Spy Tools detection (UA + Referer)

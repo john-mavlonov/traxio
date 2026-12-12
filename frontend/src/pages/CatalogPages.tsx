@@ -18,6 +18,7 @@ import {
 import { api } from '../api/client'
 import { KEITARO_STAT_COLUMNS, renderKeitaroStatCell } from '../utils/keitaroColumns'
 import { UpdatesPanel } from '../components/UpdatesPanel'
+import { BotDBPanel } from '../components/BotDBPanel'
 
 interface PageNotifyProps {
   onNotify?: (msg: string, type?: 'success' | 'error' | 'warning' | 'info') => void
@@ -1056,7 +1057,7 @@ const TTL_OPTIONS: SelectOption[] = [
 ]
 
 export function SettingsPage({ onNotify }: PageNotifyProps) {
-  const [tab, setTab] = useState<'general' | 'updates'>('general')
+  const [tab, setTab] = useState<'general' | 'botdb' | 'updates'>('general')
   const [hasUpdateBadge, setHasUpdateBadge] = useState(false)
   const [timezone, setTimezone] = useState('UTC+3')
   const [ttl, setTtl] = useState('90')
@@ -1188,6 +1189,15 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
         </button>
         <button
           type="button"
+          onClick={() => setTab('botdb')}
+          className={`h-8.5 px-4 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+            tab === 'botdb' ? 'bg-[#3B82F6] text-white' : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          База ботов
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('updates')}
           className={`inline-flex items-center gap-2 h-8.5 px-4 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
             tab === 'updates' ? 'bg-[#3B82F6] text-white' : 'text-slate-400 hover:text-white'
@@ -1200,6 +1210,8 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
 
       {tab === 'updates' ? (
         <UpdatesPanel onNotify={onNotify} />
+      ) : tab === 'botdb' ? (
+        <BotDBPanel onNotify={onNotify} />
       ) : (
         <>
           <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-5 space-y-5">

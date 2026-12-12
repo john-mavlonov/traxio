@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { X, ShieldCheck, ShieldAlert, Copy, Check, Globe, Smartphone, GitBranch, Tag } from 'lucide-react'
+import { X, ShieldCheck, ShieldAlert, Copy, Check, Globe, Smartphone, GitBranch, Tag, Ban } from 'lucide-react'
+import { api } from '../api/client'
 
 interface ClickDetailsModalProps {
   click: any | null
@@ -10,8 +11,19 @@ const fmt = (v?: string | null) => (!v || v === '__unknown__' ? 'Неизвес�
 
 export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [addedBot, setAddedBot] = useState<{ ip?: boolean; ua?: boolean }>({})
 
   if (!click) return null
+
+  const quickBan = async (kind: 'ip' | 'ua', value: string) => {
+    if (!value) return
+    try {
+      await api.quickAddBotDB(kind, value)
+      setAddedBot((prev) => ({ ...prev, [kind]: true }))
+    } catch {
+      // ignore
+    }
+  }
 
   const isAllowed = click.verdict === 'allowed'
   const postbackExample = `${window.location.origin}/postback?subid=${encodeURIComponent(click.id)}&status=sale&payout=35&tid=tx_${click.id}`
@@ -162,9 +174,43 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
             </div>
           </div>
 
-          {/* Full User-Agent */}
+          {/* Full User-Agent + 1-click BotDB Actions */}
           <div className="space-y-1.5">
-            <span className="text-[11.5px] text-slate-400 font-medium">User-Agent</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11.5px] text-slate-400 font-medium">User-Agent</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {click.ip && (
+                  <button
+                    type="button"
+                    disabled={addedBot.ip}
+                    onClick={() => quickBan('ip', click.ip)}
+                    className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11.5px] font-medium leading-none cursor-pointer transition-colors ${
+                      addedBot.ip
+                        ? 'bg-[#10B981]/12 border-[#10B981]/30 text-[#34D399]'
+                        : 'bg-[#1A1219] border-[#9F1239]/50 hover:border-[#F43F5E]/60 text-[#F1D5DC]'
+                    }`}
+                  >
+                    {addedBot.ip ? <Check className="w-3 h-3" /> : <Ban className="w-3 h-3 text-[#FB7185]" />}
+                    <span>{addedBot.ip ? 'IP в базе ботов' : '+ IP в базу ботов'}</span>
+                  </button>
+                )}
+                {click.userAgent && (
+                  <button
+                    type="button"
+                    disabled={addedBot.ua}
+                    onClick={() => quickBan('ua', click.userAgent)}
+                    className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11.5px] font-medium leading-none cursor-pointer transition-colors ${
+                      addedBot.ua
+                        ? 'bg-[#10B981]/12 border-[#10B981]/30 text-[#34D399]'
+                        : 'bg-[#1A1219] border-[#9F1239]/50 hover:border-[#F43F5E]/60 text-[#F1D5DC]'
+                    }`}
+                  >
+                    {addedBot.ua ? <Check className="w-3 h-3" /> : <Ban className="w-3 h-3 text-[#FB7185]" />}
+                    <span>{addedBot.ua ? 'UA в базе ботов' : '+ UA в базу ботов'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="p-3 rounded-xl bg-[#0A0D14] border border-[#1E2638] font-mono text-[12px] text-slate-300 break-all">
               {click.userAgent || '(пусто)'}
             </div>

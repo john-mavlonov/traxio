@@ -44,6 +44,7 @@ func main() {
 	anSvc := analytics.NewService(store)
 
 	srv := api.NewServer(cfg, store, eng, lpMgr, pbSvc, anSvc)
+	srv.LoadCustomBotDBFromPG(ctx)
 	srv.StartDomainMonitor(ctx)
 	srv.StartUpdateChecker(ctx)
 	httpSrv := &http.Server{
