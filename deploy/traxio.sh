@@ -120,7 +120,7 @@ cmd_update() {
     set_env_version "${target}"
     log "Пересобираем и перезапускаем backend, frontend и caddy..."
     docker compose up -d --build --no-deps backend frontend
-    docker compose restart caddy || true
+    docker compose up -d --force-recreate --no-deps caddy || true
     [ -f "${INSTALL_DIR}/deploy/traxio.sh" ] && cp "${INSTALL_DIR}/deploy/traxio.sh" /usr/local/bin/traxio && chmod +x /usr/local/bin/traxio || true
     ok "TRAXIO успешно обновлён до версии ${target}!"
     echo -e "  Для отката выполните: ${YELLOW}sudo traxio rollback ${prev}${NC}"
@@ -160,7 +160,7 @@ cmd_rollback() {
     git stash pop >/dev/null 2>&1 || true
     set_env_version "${target}"
     docker compose up -d --build --no-deps backend frontend
-    docker compose restart caddy || true
+    docker compose up -d --force-recreate --no-deps caddy || true
   else
     set_env_version "${target}"
     docker compose pull backend frontend

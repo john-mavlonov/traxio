@@ -1,13 +1,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -938,6 +941,8 @@ func (s *Server) handleListDomains(w http.ResponseWriter, r *http.Request) {
 		var d models.Domain
 		if err := rows.Scan(&d.ID, &d.Domain, &d.SSLStatus, &d.CreatedAt, &d.CampaignsCount); err == nil {
 			switch {
+			case strings.Contains(d.SSLStatus, "Проверка"):
+				d.Status = "checking"
 			case strings.Contains(d.SSLStatus, "Не припаркован") || strings.Contains(d.SSLStatus, "Ошибка"):
 				d.Status = "error"
 			case strings.Contains(d.SSLStatus, "Ожидает DNS") || strings.Contains(d.SSLStatus, "SSL не выдан"):
@@ -960,25 +965,49 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dom := strings.ToLower(strings.TrimSpace(body.Domain))
+	dom = strings.TrimPrefix(dom, "https://")
+	dom = strings.TrimPrefix(dom, "http://")
+	if idx := strings.IndexAny(dom, "/?"); idx >= 0 {
+		dom = dom[:idx]
+	}
+	dom = strings.TrimSuffix(dom, ".")
 	if dom == "" || (!strings.Contains(dom, ".") && dom != "localhost") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Укажите корректное доменное имя (например, trk.example.com)"})
 		return
 	}
-	sslStatus, status, _ := s.verifyDomainParking(dom)
+
+	// Instant duplicate check before any DNS/HTTP calls
+	var exists bool
+	_ = s.store.PG.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM domains WHERE lower(domain) = $1)`, dom).Scan(&exists)
+	if exists {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Домен «%s» уже добавлен в систему", dom)})
+		return
+	}
+
+	initialSSL := "Проверка DNS / SSL..."
 	var id string
 	err := s.store.PG.QueryRow(r.Context(), `
 		INSERT INTO domains (domain, ssl_status) VALUES ($1, $2) RETURNING id
-	`, dom, sslStatus).Scan(&id)
+	`, dom, initialSSL).Scan(&id)
 	if err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "Этот домен уже припаркован"})
+		if strings.Contains(strings.ToLower(err.Error()), "duplicate") || strings.Contains(err.Error(), "23505") {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Домен «%s» уже добавлен в систему", dom)})
 			return
 		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	_ = s.engine.ReloadSnapshot(r.Context())
-	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "domain": dom, "ssl": sslStatus, "status": status})
+
+	// Run real DNS / instanceID / SSL verification asynchronously so UI updates immediately
+	go func(domainID, domainName string) {
+		sslStatus, _, _ := s.verifyDomainParking(domainName)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = s.store.PG.Exec(ctx, `UPDATE domains SET ssl_status=$1 WHERE id=$2`, sslStatus, domainID)
+	}(id, dom)
+
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "domain": dom, "ssl": initialSSL, "status": "checking"})
 }
 
 func (s *Server) handleCheckDomain(w http.ResponseWriter, r *http.Request) {

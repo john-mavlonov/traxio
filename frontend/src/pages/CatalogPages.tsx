@@ -482,20 +482,32 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
   }
   useEffect(load, [])
 
-  const handleCreate = async (domain: string) => {
+  // Auto-poll every 2s while any domain is undergoing initial DNS/SSL verification
+  const hasChecking = items.some((d) => d.status === 'checking')
+  useEffect(() => {
+    if (!hasChecking) return
+    const timer = setInterval(load, 2000)
+    return () => clearInterval(timer)
+  }, [hasChecking])
+
+  const handleCreate = async (domain: string): Promise<boolean> => {
     try {
       const res = await api.createDomain(domain)
       load()
       onDataChanged?.()
-      if (res.status === 'online') {
-        onNotify?.(`Домен «${domain}» припаркован (${res.ssl})`, 'success')
+      if (res.status === 'checking') {
+        onNotify?.(`Домен «${res.domain || domain}» добавлен — идёт проверка DNS и SSL...`, 'info')
+      } else if (res.status === 'online') {
+        onNotify?.(`Домен «${res.domain || domain}» припаркован (${res.ssl})`, 'success')
       } else if (res.status === 'error') {
-        onNotify?.(`Домен «${domain}» добавлен, но НЕ припаркован к этому серверу (${res.ssl})`, 'error')
+        onNotify?.(`Домен «${res.domain || domain}» добавлен, но НЕ припаркован к этому серверу (${res.ssl})`, 'error')
       } else {
-        onNotify?.(`Домен «${domain}» добавлен — ${res.ssl}`, 'warning')
+        onNotify?.(`Домен «${res.domain || domain}» добавлен — ${res.ssl}`, 'warning')
       }
+      return true
     } catch (e) {
       onNotify?.(e instanceof Error ? e.message : 'Ошибка добавления домена', 'error')
+      return false
     }
   }
 
@@ -581,7 +593,12 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
                     <tr key={d.id} className="hover:bg-[#161C2C]/70">
                       <td className="py-3.5 px-5 font-mono font-medium text-white whitespace-nowrap">{d.domain}</td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        {d.status === 'online' ? (
+                        {d.status === 'checking' ? (
+                          <span className="inline-flex items-center gap-1.5 text-[#60A5FA]">
+                            <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+                            {d.ssl}
+                          </span>
+                        ) : d.status === 'online' ? (
                           <span className="inline-flex items-center gap-1.5 text-[#34D399]">
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             {d.ssl}
@@ -601,7 +618,7 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
                       <td className="py-3.5 px-4 text-right font-mono text-slate-300 whitespace-nowrap">{d.campaigns ?? 0}</td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
-                          {!hasActiveSSL && !isLocal && (
+                          {!hasActiveSSL && !isLocal && d.status !== 'checking' && (
                             <button
                               type="button"
                               onClick={() => handleIssueSSL(d.id)}

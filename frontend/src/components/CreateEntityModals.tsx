@@ -624,17 +624,25 @@ export function CreateDomainModal({
 }: {
   open: boolean
   onClose: () => void
-  onSubmit: (domain: string) => void
+  onSubmit: (domain: string) => Promise<boolean> | boolean | void
 }) {
   const [domain, setDomain] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     const clean = domain.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '')
-    if (!clean) return
-    onSubmit(clean)
-    setDomain('')
-    onClose()
+    if (!clean || submitting) return
+    setSubmitting(true)
+    try {
+      const ok = await onSubmit(clean)
+      if (ok !== false) {
+        setDomain('')
+        onClose()
+      }
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -645,10 +653,11 @@ export function CreateDomainModal({
           <input
             autoFocus
             required
+            disabled={submitting}
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
             placeholder="trk.my-domain.com"
-            className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none"
+            className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none disabled:opacity-60"
           />
           <p className="text-[11.5px] text-slate-500">
             Направьте A-запись домена на IP этого сервера — Caddy выпустит SSL-сертификат автоматически при первом заходе.
@@ -658,8 +667,12 @@ export function CreateDomainModal({
           <button type="button" onClick={onClose} className="h-9 px-4 rounded-lg bg-[#0D121D] border border-[#1E2638] text-slate-300 cursor-pointer">
             Отмена
           </button>
-          <button type="submit" className="h-9 px-5 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium cursor-pointer">
-            Припарковать
+          <button
+            type="submit"
+            disabled={submitting}
+            className="h-9 px-5 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-60 text-white font-medium cursor-pointer"
+          >
+            {submitting ? 'Добавление...' : 'Припарковать'}
           </button>
         </div>
       </form>
