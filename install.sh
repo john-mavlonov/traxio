@@ -49,10 +49,18 @@ cd "${INSTALL_DIR}"
 
 # 3. Download production compose, Caddyfile, and management CLI
 RAW_BASE="https://raw.githubusercontent.com/${REPO}/${BRANCH}"
+CURL_AUTH=()
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  CURL_AUTH=(-H "Authorization: token ${GITHUB_TOKEN}")
+  log "Авторизуемся в ghcr.io с переданным GITHUB_TOKEN..."
+  echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${REPO%%/*}" --password-stdin >/dev/null
+  ok "Вход в ghcr.io выполнен."
+fi
+
 log "Загружаем конфигурации с GitHub (${REPO}@${BRANCH})..."
-curl -fsSL "${RAW_BASE}/docker-compose.prod.yml" -o "${INSTALL_DIR}/docker-compose.yml"
-curl -fsSL "${RAW_BASE}/deploy/Caddyfile" -o "${INSTALL_DIR}/deploy/Caddyfile"
-curl -fsSL "${RAW_BASE}/deploy/traxio.sh" -o "${CLI_BIN}"
+curl -fsSL "${CURL_AUTH[@]}" "${RAW_BASE}/docker-compose.prod.yml" -o "${INSTALL_DIR}/docker-compose.yml"
+curl -fsSL "${CURL_AUTH[@]}" "${RAW_BASE}/deploy/Caddyfile" -o "${INSTALL_DIR}/deploy/Caddyfile"
+curl -fsSL "${CURL_AUTH[@]}" "${RAW_BASE}/deploy/traxio.sh" -o "${CLI_BIN}"
 chmod +x "${CLI_BIN}"
 ok "CLI-утилита установлена: ${CLI_BIN}"
 
@@ -74,6 +82,7 @@ CLICKHOUSE_PASSWORD=${CH_PASS}
 JWT_SECRET=${JWT_SEC}
 ADMIN_LOGIN=admin
 ADMIN_PASSWORD=${ADM_PASS}
+GITHUB_TOKEN=${GITHUB_TOKEN:-}
 EOF
   chmod 600 "${INSTALL_DIR}/.env"
   ok "Сгенерирован .env со случайными паролями."

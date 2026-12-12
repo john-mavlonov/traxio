@@ -79,7 +79,11 @@ cmd_restore() {
 }
 
 fetch_latest_tag() {
-  curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+  local auth=()
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    auth=(-H "Authorization: token ${GITHUB_TOKEN}")
+  fi
+  curl -fsSL "${auth[@]}" "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
     | grep '"tag_name":' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || echo "latest"
 }
 
