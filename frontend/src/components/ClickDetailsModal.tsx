@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   X,
   ShieldCheck,
@@ -88,6 +89,28 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
     return Object.entries(rawParsed?.query ?? {}).sort(([a], [b]) => a.localeCompare(b))
   }, [rawParsed])
 
+  // Lock background page scroll while modal is open & close on Escape
+  useEffect(() => {
+    if (!click) return
+    const prevBodyOverflow = document.body.style.overflow
+    const prevHtmlOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.documentElement.style.overflow = 'hidden'
+    const mainEl = document.querySelector('main')
+    const prevMainOverflow = mainEl ? mainEl.style.overflow : ''
+    if (mainEl) mainEl.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prevBodyOverflow
+      document.documentElement.style.overflow = prevHtmlOverflow
+      if (mainEl) mainEl.style.overflow = prevMainOverflow
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [click, onClose])
+
   if (!click) return null
 
   const quickBan = async (kind: 'ip' | 'ua', value: string) => {
@@ -118,9 +141,9 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
     .map(([k, v]) => `${k}: ${v}`)
     .join('\n')
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 sm:p-5 overflow-hidden overscroll-none"
       onClick={onClose}
     >
       <div
@@ -177,29 +200,29 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
           </div>
 
           {/* Modal Tabs */}
-          <div className="inline-flex items-center p-1 rounded-xl bg-[#111622] border border-[#1E2638] gap-1">
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-[#111622] border border-[#1E2638] gap-0.5">
             <button
               type="button"
               onClick={() => setActiveTab('overview')}
-              className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12.5px] font-medium leading-none transition-colors cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 h-7 px-3 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
                 activeTab === 'overview' ? 'bg-[#3B82F6] text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Обзор клика</span>
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+              <span className="leading-[1] translate-y-[0.5px]">Обзор клика</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('raw')}
-              className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12.5px] font-medium leading-none transition-colors cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 h-7 px-3 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
                 activeTab === 'raw' ? 'bg-[#3B82F6] text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Code2 className="w-3.5 h-3.5" />
-              <span>Сырой запрос (HTTP)</span>
+              <Code2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="leading-[1] translate-y-[0.5px]">Сырой запрос (HTTP)</span>
               {totalHeadersCount > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[10.5px] font-mono ${
+                  className={`inline-flex items-center justify-center h-4 min-w-[18px] px-1 rounded text-[10px] font-mono leading-none ${
                     activeTab === 'raw' ? 'bg-white/20 text-white' : 'bg-[#1E2638] text-slate-300'
                   }`}
                 >
@@ -211,7 +234,7 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5 text-[13px]">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5 text-[13px]">
           {activeTab === 'overview' ? (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -554,6 +577,7 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
