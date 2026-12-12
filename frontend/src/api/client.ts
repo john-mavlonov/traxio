@@ -1,0 +1,295 @@
+import type { Campaign, ClickLogEntry, Stream } from '../types/traxio'
+
+const TOKEN_KEY = 'traxio_jwt_token'
+
+export function getAuthToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+export function setAuthToken(token: string | null) {
+  if (token) localStorage.setItem(TOKEN_KEY, token)
+  else localStorage.removeItem(TOKEN_KEY)
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getAuthToken()
+  const headers: Record<string, string> = {
+    ...(init.headers as Record<string, string> | undefined),
+  }
+  if (!(init.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json'
+  }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+
+  const res = await fetch(path, { ...init, headers })
+  if (res.status === 401) {
+    setAuthToken(null)
+    throw new Error('UNAUTHORIZED')
+  }
+  if (!res.ok) {
+    const text = await res.text()
+    let cleanMsg = text || `Ошибка сервера (HTTP ${res.status})`
+    try {
+      const parsed = JSON.parse(text)
+      if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+        cleanMsg = parsed.error.trim()
+      }
+    } catch {
+      // keep plain text
+    }
+    throw new Error(cleanMsg)
+  }
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  health: async (): Promise<boolean> => {
+    try {
+      const res = await fetch('/health')
+      return res.ok
+    } catch {
+      return false
+    }
+  },
+
+  login: (login: string, password: string, totpCode?: string) =>
+    request<{ token?: string; requires2fa?: boolean; user?: { id: string; login: string; role: string } }>(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ login, password, totpCode }),
+      },
+    ),
+  checkAdminPath: (path: string) =>
+    fetch(`/api/public/admin-check?path=${encodeURIComponent(path)}`)
+      .then((r) => r.json() as Promise<{ isAdminPath: boolean }>)
+      .catch(() => ({ isAdminPath: true })),
+  shortenPublicUrl: (url: string) =>
+    request<{ shortUrl: string; originalUrl: string }>('/api/public/shorten', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
+  get2FAStatus: () => request<{ enabled: boolean; login: string }>('/api/auth/2fa'),
+  setup2FA: () => request<{ secret: string; otpauthUrl: string }>('/api/auth/2fa/setup', { method: 'POST' }),
+  enable2FA: (code: string) =>
+    request<{ ok: boolean }>('/api/auth/2fa/enable', { method: 'POST', body: JSON.stringify({ code }) }),
+  disable2FA: () => request<{ ok: boolean }>('/api/auth/2fa/disable', { method: 'POST' }),
+  listAuditLogs: () => request<any[]>('/api/audit'),
+  getBotDBStatus: () => request<{ torNodes: number; updatedAt: string }>('/api/botdb/status'),
+  refreshBotDB: () => request<{ ok: boolean; torNodes: number }>('/api/botdb/refresh', { method: 'POST' }),
+  listPostbacks: () => request<any[]>('/api/postbacks'),
+  updateCosts: (payload: { campaignId: string; from: string; to: string; totalCost: number; subId1?: string }) =>
+    request<{ ok: boolean; clicks: number; cpc: number }>('/api/costs/update', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  reorderStreams: (campaignId: string, streamIds: string[]) =>
+    request<{ ok: boolean }>(`/api/campaigns/${campaignId}/streams/reorder`, {
+      method: 'POST',
+      body: JSON.stringify({ streamIds }),
+    }),
+  simulateClick: (
+    campaignId: string,
+    payload: { ip: string; userAgent: string; referer: string; language: string; subId1: string; xRequestedWith?: string },
+  ) =>
+    request<any>(`/api/campaigns/${campaignId}/simulate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  issueDomainSSL: (id: string) =>
+    request<{ domain: string; ssl: string; status: string }>(`/api/domains/${id}/issue-ssl`, {
+      method: 'POST',
+    }),
+  updateCredentials: (payload: { currentPassword: string; newLogin: string; newPassword: string }) =>
+    request<{ ok: boolean; login: string }>('/api/auth/credentials', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // Campaigns & Streams
+  listCampaigns: () => request<Campaign[]>('/api/campaigns'),
+  createCampaign: (payload: {
+    name: string
+    groupName?: string
+    alias: string
+    domain: string
+    source: string
+    costModel?: string
+    costValue?: number
+  }) =>
+    request<Campaign>('/api/campaigns', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateCampaign: (
+    id: string,
+    payload: {
+      name: string
+      groupName?: string
+      alias: string
+      domain: string
+      source: string
+      costModel: string
+      costValue: number
+      status: string
+    },
+  ) =>
+    request<{ ok: boolean; alias: string }>(`/api/campaigns/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteCampaign: (id: string) => request<{ ok: boolean }>(`/api/campaigns/${id}`, { method: 'DELETE' }),
+
+  createStream: (campaignId: string, stream: Partial<Stream>) =>
+    request<Stream>(`/api/campaigns/${campaignId}/streams`, {
+      method: 'POST',
+      body: JSON.stringify(stream),
+    }),
+  updateStream: (streamId: string, stream: Stream) =>
+    request<Stream>(`/api/streams/${streamId}`, {
+      method: 'PUT',
+      body: JSON.stringify(stream),
+    }),
+  deleteStream: (streamId: string) => request<{ ok: boolean }>(`/api/streams/${streamId}`, { method: 'DELETE' }),
+  cloneStream: (streamId: string) => request<{ id: string }>(`/api/streams/${streamId}/clone`, { method: 'POST' }),
+
+  // Custom Filter Dictionaries
+  listDictionaries: () =>
+    request<{ id: string; filterKey: string; label: string; value: string }[]>('/api/dictionaries'),
+  addDictionaryOption: (filterKey: string, label: string, value: string) =>
+    request<{ id: string; filterKey: string; label: string; value: string }>(`/api/dictionaries/${filterKey}`, {
+      method: 'POST',
+      body: JSON.stringify({ label, value }),
+    }),
+
+  // Landings (ZIP upload & URL)
+  listLandings: () => request<any[]>('/api/landings'),
+  uploadLandingZip: (formData: FormData) =>
+    request<{ id: string; name: string; sizeBytes: number }>('/api/landings', {
+      method: 'POST',
+      body: formData,
+    }),
+  createLandingUrl: (payload: { name: string; type: string; group: string; url: string }) =>
+    request<{ id: string }>('/api/landings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateLanding: (id: string, payload: FormData | { name: string; type: string; group: string; url: string }) =>
+    request<{ ok: boolean }>(`/api/landings/${id}`, {
+      method: 'PUT',
+      body: payload instanceof FormData ? payload : JSON.stringify(payload),
+    }),
+  deleteLanding: (id: string) => request<{ ok: boolean }>(`/api/landings/${id}`, { method: 'DELETE' }),
+
+  // Offers, Networks, Sources, Domains
+  listOffers: () => request<any[]>('/api/offers'),
+  createOffer: (payload: {
+    name: string
+    networkId?: string | null
+    url: string
+    country: string
+    payout: number
+    dailyCap: number
+  }) => request<{ id: string }>('/api/offers', { method: 'POST', body: JSON.stringify(payload) }),
+  updateOffer: (
+    id: string,
+    payload: {
+      name: string
+      networkId?: string | null
+      url: string
+      country: string
+      payout: number
+      dailyCap: number
+      status?: string
+    },
+  ) => request<{ ok: boolean }>(`/api/offers/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteOffer: (id: string) => request<{ ok: boolean }>(`/api/offers/${id}`, { method: 'DELETE' }),
+
+  listNetworks: () => request<any[]>('/api/networks'),
+  createNetwork: (payload: { name: string; postback: string; offerParams?: string }) =>
+    request<{ id: string }>('/api/networks', { method: 'POST', body: JSON.stringify(payload) }),
+  updateNetwork: (id: string, payload: { name: string; postback: string; offerParams?: string }) =>
+    request<{ ok: boolean }>(`/api/networks/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteNetwork: (id: string) => request<{ ok: boolean }>(`/api/networks/${id}`, { method: 'DELETE' }),
+
+  listSources: () => request<any[]>('/api/sources'),
+  createSource: (payload: { name: string; s2s: string; params: string }) =>
+    request<{ id: string }>('/api/sources', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSource: (id: string, payload: { name: string; s2s: string; params: string }) =>
+    request<{ ok: boolean }>(`/api/sources/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteSource: (id: string) => request<{ ok: boolean }>(`/api/sources/${id}`, { method: 'DELETE' }),
+
+  listDomains: () => request<any[]>('/api/domains'),
+  createDomain: (domain: string) =>
+    request<{ id: string; domain: string; ssl: string; status: string }>('/api/domains', {
+      method: 'POST',
+      body: JSON.stringify({ domain }),
+    }),
+  checkDomain: (id: string) =>
+    request<{ domain: string; ssl: string; status: string }>(`/api/domains/${id}/check`, {
+      method: 'POST',
+    }),
+  deleteDomain: (id: string, transferTo?: string) => {
+    const qs = transferTo ? `?transferTo=${encodeURIComponent(transferTo)}` : ''
+    return request<{ ok: boolean; transferred: number }>(`/api/domains/${id}${qs}`, { method: 'DELETE' })
+  },
+
+  // Analytics & Logs
+  getDashboard: (params: { campaignId: string; from: string; to: string; entities: string[] }) => {
+    const qs = new URLSearchParams({
+      campaignId: params.campaignId,
+      from: params.from,
+      to: params.to,
+      tzOffset: String(new Date().getTimezoneOffset()),
+      entities: params.entities.join(','),
+    })
+    return request<any>(`/api/dashboard?${qs.toString()}`)
+  },
+
+  queryReport: (payload: { g1: string; g2: string; g3: string; from: string; to: string }) =>
+    request<{ rows: any[]; queryMs: number }>('/api/reports/query', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, tzOffset: new Date().getTimezoneOffset() }),
+    }),
+
+  listLogs: (params: { verdict?: string; search?: string }) => {
+    const qs = new URLSearchParams()
+    if (params.verdict) qs.set('verdict', params.verdict)
+    if (params.search) qs.set('search', params.search)
+    return request<ClickLogEntry[]>(`/api/logs?${qs.toString()}`)
+  },
+
+  // Preferences & Settings
+  savePreference: (key: string, value: unknown) =>
+    request<{ ok: boolean }>(`/api/preferences/${key}`, {
+      method: 'PUT',
+      body: JSON.stringify(value),
+    }),
+  getSettings: () => request<Record<string, string>>('/api/settings'),
+  saveSettings: (settings: Record<string, string>) =>
+    request<{ ok: boolean }>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+
+  // Updates (GitHub Releases + GHCR)
+  getUpdateStatus: () => request<any>('/api/updates/status'),
+  checkUpdatesNow: () => request<any>('/api/updates/check', { method: 'POST' }),
+  saveUpdateConfig: (payload: {
+    repoUrl: string
+    autoCheck: boolean
+    intervalMin: number
+    githubToken?: string
+  }) =>
+    request<any>('/api/updates/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  applyUpdate: (tag: string, action: 'update' | 'rollback') =>
+    request<{ triggered: boolean; command: string; message: string }>('/api/updates/apply', {
+      method: 'POST',
+      body: JSON.stringify({ tag, action }),
+    }),
+}

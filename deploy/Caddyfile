@@ -1,0 +1,38 @@
+{
+	on_demand_tls {
+		ask http://backend:8080/internal/caddy/ask
+	}
+}
+
+# Admin panel + Click Engine on localhost / IP
+:80 {
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle /postback* {
+		reverse_proxy backend:8080
+	}
+	handle /lp-click* {
+		reverse_proxy backend:8080
+	}
+	handle /hp/* {
+		reverse_proxy backend:8080
+	}
+	handle /click/* {
+		reverse_proxy backend:8080
+	}
+	handle /t/* {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy frontend:80
+	}
+}
+
+# Parked tracking domains with automatic On-Demand TLS SSL
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy backend:8080
+}

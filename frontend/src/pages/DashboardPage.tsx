@@ -1,0 +1,888 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  ResponsiveContainer,
+  ComposedChart,
+  Area,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts'
+import { Sliders, Megaphone, ShieldCheck, ShieldAlert, ArrowUpRight, RefreshCw } from 'lucide-react'
+import type { Campaign, ClickLogEntry } from '../types/traxio'
+import {
+  ALL_METRICS_OPTIONS,
+  RECENT_CLICKS_COLUMNS_OPTIONS,
+  TOP_ENTITIES_OPTIONS,
+  type DashboardPreferences,
+  type TopBlockRow,
+} from '../data/dashboardCatalog'
+import { CustomSelect } from '../components/ui/CustomSelect'
+import { DateRangePicker, type DateRange } from '../components/ui/DateRangePicker'
+import { DashboardPreferencesModal } from '../components/DashboardPreferencesModal'
+import { ClickDetailsModal } from '../components/ClickDetailsModal'
+import { api } from '../api/client'
+
+interface DashboardPageProps {
+  campaigns: Campaign[]
+  dateRange: DateRange
+  onDateRangeChange: (next: DateRange) => void
+  preferences: DashboardPreferences
+  onPreferencesChange: (next: DashboardPreferences) => void
+  onOpenCampaign: (campaignId: string) => void
+  onOpenLogs: () => void
+}
+
+interface LiveDashboardData {
+  summary: {
+    clicks: number
+    unique: number
+    uniqueStream: number
+    uniqueGlobal: number
+    bots: number
+    proxies: number
+    emptyReferrers: number
+    lpViews: number
+    lpClicks: number
+    conversions: number
+    leads: number
+    sales: number
+    deposits: number
+    registrations: number
+    rejected: number
+    trash: number
+    cost: number
+    revenue: number
+    revenueAll: number
+    profit: number
+    roi: number
+  }
+  chart24h: { hour: string; clicks: number; bots: number; leads: number }[]
+  topBlocks: Record<string, TopBlockRow[]>
+  recentClicks: ClickLogEntry[]
+}
+
+const EMPTY_DASHBOARD: LiveDashboardData = {
+  summary: {
+    clicks: 0,
+    unique: 0,
+    uniqueStream: 0,
+    uniqueGlobal: 0,
+    bots: 0,
+    proxies: 0,
+    emptyReferrers: 0,
+    lpViews: 0,
+    lpClicks: 0,
+    conversions: 0,
+    leads: 0,
+    sales: 0,
+    deposits: 0,
+    registrations: 0,
+    rejected: 0,
+    trash: 0,
+    cost: 0,
+    revenue: 0,
+    revenueAll: 0,
+    profit: 0,
+    roi: 0,
+  },
+  chart24h: Array.from({ length: 24 }, (_, h) => ({
+    hour: `${String(h).padStart(2, '0')}:00`,
+    clicks: 0,
+    bots: 0,
+    leads: 0,
+  })),
+  topBlocks: {},
+  recentClicks: [],
+}
+
+function fmtInt(n: number) {
+  return Math.round(n).toLocaleString('ru-RU')
+}
+
+function fmtMoney(n: number, signed = false) {
+  const abs = Math.abs(n).toLocaleString('ru-RU', { maximumFractionDigits: 2 })
+  if (signed) return `${n >= 0 ? '+' : '-'}$${abs}`
+  return `$${abs}`
+}
+
+function computeMetricValue(
+  key: string,
+  base: {
+    clicks: number
+    unique: number
+    uniqueStream?: number
+    uniqueGlobal?: number
+    bots: number
+    proxies?: number
+    emptyReferrers?: number
+    lpViews?: number
+    lpClicks?: number
+    conversions: number
+    leads?: number
+    sales?: number
+    deposits?: number
+    registrations?: number
+    rejected?: number
+    trash?: number
+    cost: number
+    revenue: number
+    revenueAll?: number
+    profit: number
+    roi: number
+  },
+): { text: string; tone?: 'green' | 'red' | 'amber' | 'default' } {
+  const { clicks, unique, bots, conversions, cost, revenue, profit, roi } = base
+  const safeClicks = Math.max(clicks, 1)
+  const safeUnique = Math.max(unique, 1)
+  const safeConv = Math.max(conversions, 1)
+  const leads = base.leads ?? 0
+  const sales = base.sales ?? 0
+  const deposits = base.deposits ?? 0
+  const regs = base.registrations ?? 0
+  const rejected = base.rejected ?? 0
+  const trash = base.trash ?? 0
+  const revAll = base.revenueAll ?? revenue
+  const lpViews = base.lpViews ?? 0
+  const lpClicks = base.lpClicks ?? 0
+
+  switch (key) {
+    case 'clicks':
+      return { text: fmtInt(clicks) }
+    case 'visitors':
+      return { text: fmtInt(base.uniqueGlobal ?? unique) }
+    case 'unique_clicks_campaign':
+      return { text: fmtInt(unique) }
+    case 'unique_clicks_flow':
+      return { text: fmtInt(base.uniqueStream ?? unique) }
+    case 'unique_clicks_global':
+      return { text: fmtInt(base.uniqueGlobal ?? unique) }
+    case 'unique_pct_campaign':
+      return { text: clicks > 0 ? `${((unique / safeClicks) * 100).toFixed(1)}%` : '0%' }
+    case 'unique_pct_flow':
+      return { text: clicks > 0 ? `${(((base.uniqueStream ?? unique) / safeClicks) * 100).toFixed(1)}%` : '0%' }
+    case 'unique_pct_global':
+      return { text: clicks > 0 ? `${(((base.uniqueGlobal ?? unique) / safeClicks) * 100).toFixed(1)}%` : '0%' }
+    case 'bots':
+      return { text: fmtInt(bots), tone: bots > 0 ? 'amber' : 'default' }
+    case 'bot_pct':
+      return { text: clicks > 0 ? `${((bots / safeClicks) * 100).toFixed(1)}%` : '0%', tone: bots > 0 ? 'amber' : 'default' }
+    case 'proxies':
+      return { text: fmtInt(base.proxies ?? 0), tone: (base.proxies ?? 0) > 0 ? 'amber' : 'default' }
+    case 'empty_referrers':
+      return { text: fmtInt(base.emptyReferrers ?? 0) }
+    case 'conversions':
+      return { text: fmtInt(conversions) }
+    case 'registrations':
+      return { text: fmtInt(regs) }
+    case 'leads':
+      return { text: fmtInt(leads) }
+    case 'sales':
+      return { text: fmtInt(sales), tone: sales > 0 ? 'green' : 'default' }
+    case 'deposits':
+      return { text: fmtInt(deposits), tone: deposits > 0 ? 'green' : 'default' }
+    case 'rejected':
+      return { text: fmtInt(rejected), tone: rejected > 0 ? 'red' : 'default' }
+    case 'trash':
+      return { text: fmtInt(trash) }
+    case 'approve_pct':
+      return { text: sales + rejected > 0 ? `${((sales / (sales + rejected)) * 100).toFixed(1)}%` : '0%', tone: sales > 0 ? 'green' : 'default' }
+    case 'cr':
+      return { text: unique > 0 ? `${((conversions / safeUnique) * 100).toFixed(2)}%` : '0%' }
+    case 'cr_sales':
+      return { text: unique > 0 ? `${((sales / safeUnique) * 100).toFixed(2)}%` : '0%' }
+    case 'cr_deposits':
+      return { text: unique > 0 ? `${((deposits / safeUnique) * 100).toFixed(2)}%` : '0%' }
+    case 'cr_hold':
+      return { text: unique > 0 ? `${((leads / safeUnique) * 100).toFixed(2)}%` : '0%' }
+    case 'cr_regs':
+      return { text: unique > 0 ? `${((regs / safeUnique) * 100).toFixed(2)}%` : '0%' }
+    case 'ucr':
+      return { text: unique > 0 ? `${((regs / safeUnique) * 100).toFixed(2)}%` : '0%' }
+    case 'cr_regs_to_deps':
+      return { text: regs > 0 ? `${((deposits / regs) * 100).toFixed(1)}%` : '0%' }
+    case 'lp_views':
+      return { text: fmtInt(lpViews) }
+    case 'lp_clicks':
+      return { text: fmtInt(lpClicks) }
+    case 'lp_ctr':
+      return { text: lpViews > 0 ? `${((lpClicks / lpViews) * 100).toFixed(1)}%` : '0%' }
+    case 'cost':
+      return { text: fmtMoney(cost) }
+    case 'revenue_confirmed':
+      return { text: fmtMoney(revenue) }
+    case 'revenue_all':
+      return { text: fmtMoney(revAll) }
+    case 'revenue_hold':
+      return { text: fmtMoney(Math.max(revAll - revenue, 0)) }
+    case 'revenue_deposit':
+      return { text: fmtMoney(deposits > 0 ? revenue : 0) }
+    case 'revenue_reg':
+      return { text: fmtMoney(0) }
+    case 'revenue_rejected':
+      return { text: fmtMoney(0), tone: 'default' }
+    case 'revenue_trash':
+      return { text: fmtMoney(0) }
+    case 'profit_confirmed':
+      return { text: fmtMoney(profit, true), tone: profit > 0 ? 'green' : profit < 0 ? 'red' : 'default' }
+    case 'profit_all': {
+      const pAll = revAll - cost
+      return { text: fmtMoney(pAll, true), tone: pAll > 0 ? 'green' : pAll < 0 ? 'red' : 'default' }
+    }
+    case 'roi_confirmed':
+      return { text: `${roi > 0 ? '+' : ''}${roi.toFixed(1)}%`, tone: roi > 0 ? 'green' : roi < 0 ? 'red' : 'default' }
+    case 'roi_all': {
+      const r = cost > 0 ? ((revAll - cost) / cost) * 100 : 0
+      return { text: `${r > 0 ? '+' : ''}${r.toFixed(1)}%`, tone: r > 0 ? 'green' : r < 0 ? 'red' : 'default' }
+    }
+    case 'cpc':
+      return { text: clicks > 0 ? `$${(cost / safeClicks).toFixed(3)}` : '$0' }
+    case 'ucpc':
+      return { text: unique > 0 ? `$${(cost / safeUnique).toFixed(3)}` : '$0' }
+    case 'ecpc':
+      return { text: clicks > 0 ? `$${((cost / safeClicks) * 1000).toFixed(2)}` : '$0' }
+    case 'cpl':
+      return { text: leads > 0 ? `$${(cost / leads).toFixed(2)}` : '$0' }
+    case 'cps':
+      return { text: sales > 0 ? `$${(cost / sales).toFixed(2)}` : '$0' }
+    case 'cpa':
+      return { text: conversions > 0 ? `$${(cost / safeConv).toFixed(2)}` : '$0' }
+    case 'cpr':
+      return { text: regs > 0 ? `$${(cost / regs).toFixed(2)}` : '$0' }
+    case 'cpd':
+      return { text: deposits > 0 ? `$${(cost / deposits).toFixed(2)}` : '$0' }
+    case 'epc_confirmed':
+      return { text: clicks > 0 ? `$${(revenue / safeClicks).toFixed(3)}` : '$0' }
+    case 'uepc_confirmed':
+      return { text: unique > 0 ? `$${(revenue / safeUnique).toFixed(3)}` : '$0' }
+    case 'epc_all':
+      return { text: clicks > 0 ? `$${(revAll / safeClicks).toFixed(3)}` : '$0' }
+    case 'uepc_all':
+      return { text: unique > 0 ? `$${(revAll / safeUnique).toFixed(3)}` : '$0' }
+    case 'epc_hold':
+      return { text: clicks > 0 ? `$${(Math.max(revAll - revenue, 0) / safeClicks).toFixed(3)}` : '$0' }
+    case 'ecpm_confirmed':
+      return { text: clicks > 0 ? `$${((profit / safeClicks) * 1000).toFixed(2)}` : '$0' }
+    case 'ecpm_all':
+      return { text: clicks > 0 ? `$${(((revAll - cost) / safeClicks) * 1000).toFixed(2)}` : '$0' }
+    case 'ec_confirmed':
+      return { text: conversions > 0 ? `$${(revenue / safeConv).toFixed(2)}` : '$0' }
+    case 'ec_all':
+      return { text: conversions > 0 ? `$${(revAll / safeConv).toFixed(2)}` : '$0' }
+    default:
+      return { text: '0' }
+  }
+}
+
+export function DashboardPage({
+  campaigns,
+  dateRange,
+  onDateRangeChange,
+  preferences,
+  onPreferencesChange,
+  onOpenCampaign,
+  onOpenLogs,
+}: DashboardPageProps) {
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string>('all')
+  const [prefsOpen, setPrefsOpen] = useState(false)
+  const [selectedClick, setSelectedClick] = useState<any | null>(null)
+  const [data, setData] = useState<LiveDashboardData>(EMPTY_DASHBOARD)
+  const [loading, setLoading] = useState(false)
+
+  const loadDashboard = () => {
+    setLoading(true)
+    api
+      .getDashboard({
+        campaignId: selectedCampaignId,
+        from: dateRange.from,
+        to: dateRange.to,
+        entities: preferences.topEntities,
+      })
+      .then((res) => {
+        if (res && res.summary) {
+          setData({
+            summary: res.summary,
+            chart24h: Array.isArray(res.chart24h) && res.chart24h.length > 0 ? res.chart24h : EMPTY_DASHBOARD.chart24h,
+            topBlocks: res.topBlocks ?? {},
+            recentClicks: Array.isArray(res.recentClicks) ? res.recentClicks : [],
+          })
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadDashboard()
+  }, [selectedCampaignId, dateRange.from, dateRange.to, preferences.topEntities.join(',')])
+
+  const campaignOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Все кампании' },
+      ...campaigns.map((c) => ({ value: c.id, label: c.name })),
+    ],
+    [campaigns],
+  )
+
+  const metricLabelMap = useMemo(() => new Map(ALL_METRICS_OPTIONS.map((m) => [m.value, m])), [])
+  const entityLabelMap = useMemo(() => new Map(TOP_ENTITIES_OPTIONS.map((e) => [e.value, e.label])), [])
+  const recentColLabelMap = useMemo(
+    () => new Map(RECENT_CLICKS_COLUMNS_OPTIONS.map((c) => [c.value, c.label])),
+    [],
+  )
+
+  return (
+    <div className="space-y-5">
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#111622] border border-[#1E2638] rounded-xl p-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+          <CustomSelect
+            value={selectedCampaignId}
+            options={campaignOptions}
+            onChange={setSelectedCampaignId}
+            searchable
+            icon={<Megaphone className="w-3.5 h-3.5 text-[#60A5FA]" />}
+            className="w-full sm:w-56"
+          />
+
+          <DateRangePicker value={dateRange} onChange={onDateRangeChange} />
+        </div>
+
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={loadDashboard}
+            title="Обновить данные из ClickHouse"
+            className="h-9 w-9 flex items-center justify-center rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#3B82F6]/60 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#60A5FA]' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPrefsOpen(true)}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] font-medium leading-none text-slate-200 hover:text-white transition-colors cursor-pointer"
+          >
+            <Sliders className="w-3.5 h-3.5 text-[#60A5FA]" />
+            <span className="leading-none">Настроить метрики</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Dynamic KPI Metrics Grid */}
+      {preferences.metrics.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+          {preferences.metrics.map((metricKey) => {
+            const meta = metricLabelMap.get(metricKey)
+            const val = computeMetricValue(metricKey, data.summary)
+            const colorClass =
+              val.tone === 'green'
+                ? 'text-[#10B981]'
+                : val.tone === 'red'
+                  ? 'text-[#F43F5E]'
+                  : val.tone === 'amber'
+                    ? 'text-[#F59E0B]'
+                    : 'text-white'
+
+            return (
+              <div
+                key={metricKey}
+                className="bg-[#111622] border border-[#1E2638] rounded-xl p-3.5 sm:p-4 hover:border-[#2C3752] transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] text-slate-400 font-medium truncate">
+                    {meta?.label ?? metricKey}
+                  </span>
+                  {meta?.sublabel && (
+                    <span className="hidden sm:inline text-[10px] font-mono text-slate-600 shrink-0">
+                      {meta.sublabel}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`mt-2 text-[22px] sm:text-[25px] font-bold tracking-tight tabular-nums leading-none ${colorClass}`}
+                >
+                  {val.text}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Funnel Block (#21) */}
+      <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[14px] font-semibold text-white">Воронка событий</h2>
+          <span className="text-[11.5px] text-slate-500">От клика до подтверждённой продажи</span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          {[
+            { label: 'Клики', val: data.summary.clicks, pct: 100, color: 'bg-[#3B82F6]' },
+            {
+              label: 'Уники',
+              val: data.summary.unique,
+              pct: data.summary.clicks > 0 ? (data.summary.unique / data.summary.clicks) * 100 : 0,
+              color: 'bg-[#6366F1]',
+            },
+            {
+              label: 'LP Просмотры',
+              val: data.summary.lpViews,
+              pct: data.summary.unique > 0 ? (data.summary.lpViews / data.summary.unique) * 100 : 0,
+              color: 'bg-[#8B5CF6]',
+            },
+            {
+              label: 'LP Клики',
+              val: data.summary.lpClicks,
+              pct: data.summary.lpViews > 0 ? (data.summary.lpClicks / data.summary.lpViews) * 100 : 0,
+              color: 'bg-[#0EA5E9]',
+            },
+            {
+              label: 'Регистрации',
+              val: data.summary.registrations,
+              pct: data.summary.unique > 0 ? (data.summary.registrations / data.summary.unique) * 100 : 0,
+              color: 'bg-[#14B8A6]',
+            },
+            {
+              label: 'Лиды',
+              val: data.summary.leads,
+              pct: data.summary.unique > 0 ? (data.summary.leads / data.summary.unique) * 100 : 0,
+              color: 'bg-[#F59E0B]',
+            },
+            {
+              label: 'Продажи',
+              val: data.summary.sales + data.summary.deposits,
+              pct:
+                data.summary.unique > 0
+                  ? ((data.summary.sales + data.summary.deposits) / data.summary.unique) * 100
+                  : 0,
+              color: 'bg-[#10B981]',
+            },
+          ].map((step) => (
+            <div key={step.label} className="p-3 rounded-lg bg-[#0D121D] border border-[#1E2638] space-y-1.5">
+              <div className="text-[11px] text-slate-400 truncate">{step.label}</div>
+              <div className="text-[17px] font-bold font-mono tabular-nums text-white leading-none">
+                {fmtInt(step.val)}
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#1E2638] overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${step.color}`}
+                  style={{ width: `${Math.min(100, Math.max(step.val > 0 ? 6 : 0, step.pct))}%` }}
+                />
+              </div>
+              <div className="text-[10.5px] font-mono text-slate-500">{step.pct.toFixed(1)}%</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Traffic & Cloaking Chart */}
+      <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-[14.5px] font-semibold text-white">Трафик и клоакинг за 24ч</h2>
+            <p className="text-[12px] text-slate-500 mt-0.5">
+              ClickHouse Live • период:{' '}
+              {dateRange.from === dateRange.to ? dateRange.from : `${dateRange.from} — ${dateRange.to}`}
+            </p>
+          </div>
+          <div className="flex items-center gap-4 text-[12px] text-slate-300">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6]" />
+              Клики
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#F59E0B]/70 border border-[#F59E0B]" />
+              Боты
+            </span>
+          </div>
+        </div>
+
+        <div className="h-[220px] sm:h-[250px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={data.chart24h} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+              <defs>
+                <linearGradient id="clicksGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#3B82F6" stopOpacity={0.32} />
+                  <stop offset="100%" stopColor="#3B82F6" stopOpacity={0.0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid stroke="#1E2638" strokeDasharray="3 3" vertical={false} />
+              <XAxis
+                dataKey="hour"
+                stroke="#64748B"
+                tick={{ fill: '#64748B', fontSize: 11 }}
+                tickLine={false}
+                axisLine={{ stroke: '#1E2638' }}
+                interval={3}
+              />
+              <YAxis
+                stroke="#64748B"
+                tick={{ fill: '#64748B', fontSize: 11 }}
+                tickLine={false}
+                axisLine={false}
+                allowDecimals={false}
+              />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: '#0D111A',
+                  borderColor: '#2C3752',
+                  borderRadius: '10px',
+                  fontSize: '12px',
+                  color: '#F1F5F9',
+                }}
+                formatter={(value: unknown, name: unknown) => {
+                  const num = typeof value === 'number' ? fmtInt(value) : String(value)
+                  return [num, name === 'clicks' ? 'Клики' : 'Боты отсечены']
+                }}
+              />
+              <Bar
+                dataKey="bots"
+                fill="rgba(245, 158, 11, 0.28)"
+                stroke="#F59E0B"
+                strokeWidth={1}
+                radius={[3, 3, 0, 0]}
+                barSize={12}
+              />
+              <Area
+                type="monotone"
+                dataKey="clicks"
+                stroke="#3B82F6"
+                strokeWidth={2.2}
+                fill="url(#clicksGradient)"
+              />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Top Blocks Grid */}
+      {preferences.topEntities.length > 0 && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          {preferences.topEntities.map((entityKey) => {
+            const title = entityLabelMap.get(entityKey) ?? entityKey
+            const rows: TopBlockRow[] = data.topBlocks[entityKey] ?? []
+
+            return (
+              <div
+                key={entityKey}
+                className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden flex flex-col"
+              >
+                <div className="flex items-center justify-between px-4 py-3 border-b border-[#1E2638] bg-[#0D111A]/60">
+                  <span className="text-[13.5px] font-semibold text-white">{title}</span>
+                  <span className="text-[11px] font-mono text-slate-500">Записей: {rows.length}</span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#1E2638] text-[11px] font-medium text-slate-400 uppercase">
+                        <th className="py-2.5 px-4 whitespace-nowrap">{title}</th>
+                        {preferences.topColumns.map((colKey) => (
+                          <th key={colKey} className="py-2.5 px-3 text-right whitespace-nowrap">
+                            {metricLabelMap.get(colKey)?.sublabel ||
+                              metricLabelMap.get(colKey)?.label ||
+                              colKey}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1E2638]/60 text-[12.5px]">
+                      {rows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={preferences.topColumns.length + 1}
+                            className="py-6 text-center text-[12px] text-slate-500"
+                          >
+                            Нет данных за выбранный период
+                          </td>
+                        </tr>
+                      ) : (
+                        rows.map((row) => {
+                          const matchedCamp =
+                            entityKey === 'campaigns'
+                              ? campaigns.find((c) => c.name === row.name)
+                              : undefined
+                          const displayName = row.name === '__unknown__' ? 'Неизвестный' : row.name
+                          return (
+                            <tr
+                              key={row.name}
+                              onClick={() => matchedCamp && onOpenCampaign(matchedCamp.id)}
+                              className={`hover:bg-[#161C2C]/70 transition-colors ${
+                                matchedCamp ? 'cursor-pointer' : ''
+                              }`}
+                            >
+                              <td className="py-2.5 px-4 font-medium text-slate-200 whitespace-nowrap max-w-[180px] truncate">
+                                {displayName}
+                              </td>
+                              {preferences.topColumns.map((colKey) => {
+                                const cell = computeMetricValue(colKey, row)
+                                const cls =
+                                  cell.tone === 'green'
+                                    ? 'text-[#10B981]'
+                                    : cell.tone === 'red'
+                                      ? 'text-[#F43F5E]'
+                                      : cell.tone === 'amber'
+                                        ? 'text-[#F59E0B]'
+                                        : 'text-slate-300'
+                                return (
+                                  <td
+                                    key={colKey}
+                                    className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${cls}`}
+                                  >
+                                    {cell.text}
+                                  </td>
+                                )
+                              })}
+                            </tr>
+                          )
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Recent Clicks Block */}
+      {preferences.recentClickColumns.length > 0 && (
+        <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
+          <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-[#1E2638]">
+            <div>
+              <h2 className="text-[14px] font-semibold text-white">Последние клики</h2>
+              <p className="text-[11.5px] text-slate-500">
+                Реальные клики из ClickHouse • колонки настраиваются в «Настроить метрики»
+              </p>
+            </div>
+            <button
+              onClick={onOpenLogs}
+              className="inline-flex items-center gap-1 text-[12.5px] text-[#60A5FA] hover:text-[#93C5FD] cursor-pointer"
+            >
+              <span>Все логи</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase">
+                  {preferences.recentClickColumns.map((col) => (
+                    <th key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                      {recentColLabelMap.get(col) ?? col}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1E2638]/60 text-[12.5px]">
+                {data.recentClicks.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={preferences.recentClickColumns.length}
+                      className="py-8 text-center text-[12.5px] text-slate-500"
+                    >
+                      Кликов пока нет — перейдите по трекинг-ссылке любой кампании
+                    </td>
+                  </tr>
+                ) : (
+                  data.recentClicks.map((log: any) => (
+                    <tr
+                      key={log.id}
+                      onClick={() => setSelectedClick(log)}
+                      className="hover:bg-[#161C2C]/80 transition-colors cursor-pointer"
+                    >
+                      {preferences.recentClickColumns.map((col) => {
+                        const fmtVal = (v: string) => (v === '__unknown__' ? 'Неизвестный' : v || '—')
+                        switch (col) {
+                          case 'event_id':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
+                                {log.id}
+                              </td>
+                            )
+                          case 'datetime':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-300 whitespace-nowrap">
+                                {log.time}
+                              </td>
+                            )
+                          case 'campaign':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-medium text-slate-200 whitespace-nowrap">
+                                {log.campaign}
+                              </td>
+                            )
+                          case 'flow':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap max-w-[180px] truncate">
+                                {log.stream || '—'}
+                              </td>
+                            )
+                          case 'os':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                {fmtVal(log.os)}
+                              </td>
+                            )
+                          case 'browser':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                {fmtVal(log.browser)}
+                              </td>
+                            )
+                          case 'ip':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-200 whitespace-nowrap">
+                                {log.ip}
+                              </td>
+                            )
+                          case 'country':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-300 whitespace-nowrap">
+                                {fmtVal(log.country)}
+                              </td>
+                            )
+                          case 'region':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                {fmtVal(log.region)}
+                              </td>
+                            )
+                          case 'city':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                {fmtVal(log.city)}
+                              </td>
+                            )
+                          case 'language':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-300 whitespace-nowrap">
+                                {fmtVal(log.language)}
+                              </td>
+                            )
+                          case 'device_type':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                {fmtVal(log.device)}
+                              </td>
+                            )
+                          case 'device_model':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                {fmtVal(log.deviceModel)}
+                              </td>
+                            )
+                          case 'isp':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                {fmtVal(log.isp)}
+                              </td>
+                            )
+                          case 'mobile_operator':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                {fmtVal(log.mobileOperator)}
+                              </td>
+                            )
+                          case 'connection_type':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                {fmtVal(log.connectionType)}
+                              </td>
+                            )
+                          case 'x_requested_with':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-[11.5px] text-slate-400 whitespace-nowrap max-w-[180px] truncate">
+                                {log.xRequestedWith || '—'}
+                              </td>
+                            )
+                          case 'bot':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                                {log.verdict === 'allowed' ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#10B981]/12 text-[#10B981] text-[11px]">
+                                    <ShieldCheck className="w-3 h-3" />
+                                    Нет
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F59E0B]/12 text-[#F59E0B] text-[11px]">
+                                    <ShieldAlert className="w-3 h-3" />
+                                    {log.verdict === 'bot' ? 'Бот' : log.verdict === 'proxy' ? 'Прокси' : 'Клоака'}
+                                  </span>
+                                )}
+                              </td>
+                            )
+                          case 'verdict_reason':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap max-w-[200px] truncate">
+                                {log.verdictReason || '—'}
+                              </td>
+                            )
+                          case 'proxy':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                {log.verdict === 'proxy' ? 'Да' : 'Нет'}
+                              </td>
+                            )
+                          case 'destination':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap max-w-[200px] truncate">
+                                {log.destination || '—'}
+                              </td>
+                            )
+                          case 'subid':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
+                                {log.subId1 || '—'}
+                              </td>
+                            )
+                          case 'referer':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap max-w-[160px] truncate">
+                                {log.referer || '(пусто)'}
+                              </td>
+                            )
+                          case 'user_agent':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-[11.5px] text-slate-400 whitespace-nowrap max-w-[220px] truncate">
+                                {log.userAgent || '—'}
+                              </td>
+                            )
+                          case 'latency':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-[#10B981] whitespace-nowrap">
+                                {Number(log.latencyMs ?? 0).toFixed(2)} мс
+                              </td>
+                            )
+                          default:
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 text-slate-500 whitespace-nowrap">
+                                —
+                              </td>
+                            )
+                        }
+                      })}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <DashboardPreferencesModal
+        open={prefsOpen}
+        preferences={preferences}
+        onClose={() => setPrefsOpen(false)}
+        onApply={onPreferencesChange}
+      />
+
+      <ClickDetailsModal click={selectedClick} onClose={() => setSelectedClick(null)} />
+    </div>
+  )
+}

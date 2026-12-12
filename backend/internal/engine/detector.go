@@ -1,0 +1,520 @@
+package engine
+
+import (
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/oschwald/maxminddb-golang"
+)
+
+const UnknownValue = "__unknown__"
+
+type DetectedContext struct {
+	IP             string
+	Country        string
+	Region         string
+	City           string
+	ISP            string
+	MobileOperator string
+	ConnectionType string
+	DeviceType     string
+	DeviceModel    string
+	OS             string
+	Browser        string
+	Language       string
+	UserAgent      string
+	XRequestedWith string
+	Referer        string
+	Site           string
+	IsBot          bool
+	IsProxy        bool
+	IsSpyTool      bool
+	IsEmptyReferer bool
+	RiskScore      int
+	BotReason      string
+}
+
+type Detector struct {
+	cityDB     *maxminddb.Reader
+	asnDB      *maxminddb.Reader
+	dcNetworks []*net.IPNet
+	BotDB      *DynamicBotDB
+}
+
+type geoCityRecord struct {
+	Country struct {
+		ISOCode string `maxminddb:"iso_code"`
+	} `maxminddb:"country"`
+	Subdivisions []struct {
+		Names map[string]string `maxminddb:"names"`
+	} `maxminddb:"subdivisions"`
+	City struct {
+		Names map[string]string `maxminddb:"names"`
+	} `maxminddb:"city"`
+}
+
+type geoASNRecord struct {
+	AutonomousSystemNumber       uint   `maxminddb:"autonomous_system_number"`
+	AutonomousSystemOrganization string `maxminddb:"autonomous_system_organization"`
+}
+
+// Known datacenter / moderator / crawler CIDR prefixes for out-of-the-box cloaking
+var builtinDatacenterCIDRs = []string{
+	// Meta / Facebook crawlers
+	"31.13.24.0/21", "31.13.64.0/18", "66.220.144.0/20", "69.63.176.0/20",
+	"69.171.224.0/19", "173.252.64.0/18",
+	// Google crawlers & Cloud
+	"66.249.64.0/19", "34.64.0.0/10", "35.184.0.0/13",
+	// AWS common ranges
+	"3.0.0.0/9", "18.128.0.0/9", "52.0.0.0/10", "54.64.0.0/11",
+	// DigitalOcean / Hetzner / OVH common ranges
+	"134.122.0.0/16", "159.65.0.0/16", "167.99.0.0/16", "95.216.0.0/15", "116.202.0.0/15",
+}
+
+var botUASignatures = []string{
+	"bot", "crawl", "spider", "slurp", "mediapartners", "preview",
+	"facebookexternalhit", "facebot", "meta-externalagent", "meta-externalfetcher",
+	"adsbot-google", "googlebot", "google-inspectiontool", "bingbot", "bingpreview",
+	"yandex", "baiduspider", "duckduckbot", "applebot", "linkedinbot", "twitterbot",
+	"whatsapp", "telegrambot", "discordbot", "slackbot", "snapchat", "pinterest",
+	"bytespider", "headlesschrome", "phantomjs", "selenium", "webdriver",
+	"playwright", "puppeteer", "curl/", "wget/", "python-requests", "python-urllib",
+	"aiohttp", "go-http-client", "okhttp", "axios/", "node-fetch", "undici",
+	"java/", "apache-httpclient", "libwww", "scrapy", "postman", "insomnia", "httpie",
+	"ahrefs", "semrush", "mj12bot", "dotbot", "petalbot", "lighthouse", "gtmetrix",
+}
+
+var datacenterISPKeywords = []string{
+	// Cloud & Hosting
+	"amazon", "aws", "google llc", "google cloud", "microsoft", "azure",
+	"hetzner", "digitalocean", "ovh", "linode", "akamai", "vultr", "choopa",
+	"contabo", "leaseweb", "scaleway", "oracle cloud", "alibaba", "tencent",
+	"cloudflare", "fastly", "imperva", "zscaler", "sucuri", "clouvider",
+	"m247", "datacamp", "packethub", "quadranet", "psychz", "colocrossing",
+	"frantech", "buyvm", "kamatera", "upcloud", "hostinger", "ionos",
+	// Moderators & Ad Platforms
+	"meta platforms", "facebook", "bytedance", "tiktok", "snap inc", "pinterest",
+	// VPN & Proxy providers
+	"tor exit", "mullvad", "nordvpn", "nord security", "expressvpn", "surfshark",
+	"proton", "private internet access", "cyberghost", "ipvanish", "windscribe",
+	"vyprvpn", "tunnelbear", "torguard", "hide.me", "airvpn", "ivpn", "strongvpn",
+	"oxylabs", "bright data", "luminati", "smartproxy", "netnut", "soax", "iproyal",
+}
+
+var spyToolSignatures = []string{
+	"adheart", "adspy", "pipiads", "poweradspy", "bigspy", "anstrex",
+	"spyover", "dropispy", "adplexity", "minea", "socialadscout", "publer",
+}
+
+func NewDetector(cityPath, asnPath string) *Detector {
+	d := &Detector{
+		BotDB: NewDynamicBotDB(),
+	}
+	if r, err := maxminddb.Open(cityPath); err == nil {
+		d.cityDB = r
+		log.Printf("GeoIP City DB loaded: %s", cityPath)
+	} else {
+		log.Printf("GeoIP City DB not found (%s) — running with fallback + headers", cityPath)
+	}
+	if r, err := maxminddb.Open(asnPath); err == nil {
+		d.asnDB = r
+		log.Printf("GeoIP ASN DB loaded: %s", asnPath)
+	}
+	for _, cidr := range builtinDatacenterCIDRs {
+		if _, ipNet, err := net.ParseCIDR(cidr); err == nil {
+			d.dcNetworks = append(d.dcNetworks, ipNet)
+		}
+	}
+	return d
+}
+
+func (d *Detector) Close() {
+	if d.cityDB != nil {
+		_ = d.cityDB.Close()
+	}
+	if d.asnDB != nil {
+		_ = d.asnDB.Close()
+	}
+}
+
+func (d *Detector) Detect(r *http.Request) DetectedContext {
+	ipStr := extractClientIP(r)
+	ua := r.Header.Get("User-Agent")
+	ref := r.Header.Get("Referer")
+
+	ctx := DetectedContext{
+		IP:             ipStr,
+		Country:        UnknownValue,
+		Region:         UnknownValue,
+		City:           UnknownValue,
+		ISP:            UnknownValue,
+		MobileOperator: UnknownValue,
+		ConnectionType: UnknownValue,
+		DeviceType:     UnknownValue,
+		DeviceModel:    UnknownValue,
+		OS:             UnknownValue,
+		Browser:        UnknownValue,
+		Language:       parseLanguage(r.Header.Get("Accept-Language")),
+		UserAgent:      ua,
+		XRequestedWith: strings.TrimSpace(r.Header.Get("X-Requested-With")),
+		Referer:        ref,
+		Site:           extractHost(ref),
+		IsEmptyReferer: strings.TrimSpace(ref) == "",
+	}
+
+	// Cloudflare / Proxy geo headers fallback (useful behind CF or testing)
+	if cfCountry := strings.ToUpper(strings.TrimSpace(r.Header.Get("CF-IPCountry"))); len(cfCountry) == 2 && cfCountry != "XX" {
+		ctx.Country = cfCountry
+	}
+	if testCountry := strings.ToUpper(strings.TrimSpace(r.Header.Get("X-Traxio-Country"))); len(testCountry) == 2 {
+		ctx.Country = testCountry
+	}
+
+	// MaxMind lookup
+	if parsedIP := net.ParseIP(ipStr); parsedIP != nil {
+		if d.cityDB != nil {
+			var rec geoCityRecord
+			if err := d.cityDB.Lookup(parsedIP, &rec); err == nil {
+				if rec.Country.ISOCode != "" {
+					ctx.Country = rec.Country.ISOCode
+				}
+				if len(rec.Subdivisions) > 0 && rec.Subdivisions[0].Names["en"] != "" {
+					ctx.Region = rec.Subdivisions[0].Names["en"]
+				}
+				if rec.City.Names["en"] != "" {
+					ctx.City = rec.City.Names["en"]
+				}
+			}
+		}
+		if d.asnDB != nil {
+			var asn geoASNRecord
+			if err := d.asnDB.Lookup(parsedIP, &asn); err == nil && asn.AutonomousSystemOrganization != "" {
+				ctx.ISP = asn.AutonomousSystemOrganization
+				if op := detectMobileOperator(asn.AutonomousSystemOrganization); op != "" {
+					ctx.MobileOperator = op
+					if ctx.ConnectionType == UnknownValue {
+						ctx.ConnectionType = "Мобильный интернет"
+					}
+				}
+			}
+		}
+		for _, ipNet := range d.dcNetworks {
+			if ipNet.Contains(parsedIP) {
+				ctx.IsProxy = true
+				ctx.ConnectionType = "Дата-центр"
+				if ctx.BotReason == "" {
+					ctx.BotReason = "IP из диапазона дата-центра / модерации"
+				}
+				break
+			}
+		}
+	}
+
+	// Proxy headers check (ignore internal reverse-proxy Via from Caddy/Nginx)
+	if via := strings.ToLower(strings.TrimSpace(r.Header.Get("Via"))); via != "" {
+		if !strings.Contains(via, "caddy") && !strings.Contains(via, "nginx") && !strings.Contains(via, "cloudflare") {
+			ctx.IsProxy = true
+			if ctx.BotReason == "" {
+				ctx.BotReason = "Обнаружены заголовки прокси (Via: " + r.Header.Get("Via") + ")"
+			}
+		}
+	}
+	if r.Header.Get("X-Proxy-Id") != "" || r.Header.Get("Proxy-Connection") != "" {
+		ctx.IsProxy = true
+		if ctx.BotReason == "" {
+			ctx.BotReason = "Обнаружены заголовки прокси"
+		}
+	}
+
+	// ISP datacenter heuristic
+	ispLower := strings.ToLower(ctx.ISP)
+	for _, kw := range datacenterISPKeywords {
+		if strings.Contains(ispLower, kw) {
+			ctx.IsProxy = true
+			ctx.ConnectionType = "Дата-центр"
+			if strings.Contains(ispLower, "meta") || strings.Contains(ispLower, "facebook") || strings.Contains(ispLower, "google") || strings.Contains(ispLower, "bytedance") {
+				ctx.IsBot = true
+				ctx.BotReason = "ISP модерации: " + ctx.ISP
+			} else if ctx.BotReason == "" {
+				ctx.BotReason = "Дата-центр / VPN: " + ctx.ISP
+			}
+			break
+		}
+	}
+
+	// User-Agent parsing & Bot detection
+	uaLower := strings.ToLower(ua)
+	if strings.TrimSpace(ua) == "" {
+		ctx.IsBot = true
+		ctx.BotReason = "Пустой User-Agent"
+	} else {
+		for _, sig := range botUASignatures {
+			if strings.Contains(uaLower, sig) {
+				ctx.IsBot = true
+				ctx.BotReason = "Бот-сигнатура в User-Agent: " + sig
+				break
+			}
+		}
+		ctx.OS = detectOS(uaLower)
+		ctx.Browser = detectBrowser(uaLower)
+		ctx.DeviceType = detectDeviceType(uaLower, ctx.OS)
+		ctx.DeviceModel = detectDeviceModel(ua, uaLower)
+
+		// Header anomaly / fingerprint checks for stealth bots
+		if !ctx.IsBot {
+			secPurpose := strings.ToLower(r.Header.Get("Sec-Purpose") + " " + r.Header.Get("Purpose"))
+			if strings.Contains(secPurpose, "prefetch") || strings.Contains(secPurpose, "preview") {
+				ctx.IsBot = true
+				ctx.BotReason = "Превью/предзагрузка (Sec-Purpose)"
+			} else if strings.Contains(uaLower, "mozilla/5.0") &&
+				(strings.Contains(uaLower, "chrome/") || strings.Contains(uaLower, "safari/") || strings.Contains(uaLower, "firefox/")) &&
+				strings.TrimSpace(r.Header.Get("Accept-Language")) == "" &&
+				strings.TrimSpace(r.Header.Get("Accept")) == "" {
+				ctx.IsBot = true
+				ctx.BotReason = "Аномалия заголовков: браузерный UA без Accept / Accept-Language"
+			} else if strings.TrimSpace(r.Header.Get("Sec-CH-UA-Mobile")) == "?1" && ctx.DeviceType == "Десктоп" {
+				ctx.IsBot = true
+				ctx.BotReason = "Спуфинг устройства (Sec-CH-UA-Mobile vs Desktop UA)"
+			}
+		}
+	}
+
+	// Tor Exit Node check (DynamicBotDB)
+	if d.BotDB != nil && d.BotDB.IsTorExit(ipStr) {
+		ctx.IsProxy = true
+		ctx.IsBot = true
+		ctx.RiskScore += 60
+		ctx.ConnectionType = "Tor Exit Node"
+		ctx.BotReason = "IP в актуальной базе Tor Exit Nodes"
+	}
+
+	// Spy Tools detection (UA + Referer)
+	refLower := strings.ToLower(ref)
+	for _, spy := range spyToolSignatures {
+		if strings.Contains(uaLower, spy) || strings.Contains(refLower, spy) {
+			ctx.IsSpyTool = true
+			ctx.IsBot = true
+			ctx.RiskScore += 70
+			ctx.BotReason = "Обнаружен Spy-сервис: " + spy
+			break
+		}
+	}
+
+	// Risk Score calculation
+	if ctx.IsBot && ctx.RiskScore < 50 {
+		ctx.RiskScore += 55
+	}
+	if ctx.IsProxy && ctx.RiskScore < 40 {
+		ctx.RiskScore += 40
+	}
+	if ctx.RiskScore > 100 {
+		ctx.RiskScore = 100
+	}
+
+	return ctx
+}
+
+func extractClientIP(r *http.Request) string {
+	for _, h := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For"} {
+		if v := strings.TrimSpace(r.Header.Get(h)); v != "" {
+			parts := strings.Split(v, ",")
+			ip := strings.TrimSpace(parts[0])
+			if ip != "" {
+				return ip
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func extractHost(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+func parseLanguage(header string) string {
+	if strings.TrimSpace(header) == "" {
+		return UnknownValue
+	}
+	first := strings.Split(header, ",")[0]
+	code := strings.Split(strings.TrimSpace(first), ";")[0]
+	code = strings.Split(code, "-")[0]
+	code = strings.ToLower(strings.TrimSpace(code))
+	if len(code) < 2 {
+		return UnknownValue
+	}
+	return code
+}
+
+func detectOS(ua string) string {
+	switch {
+	case strings.Contains(ua, "harmonyos"):
+		return "HarmonyOS"
+	case strings.Contains(ua, "iphone") || strings.Contains(ua, "ipad") || strings.Contains(ua, "ipod") || strings.Contains(ua, "cpu os"):
+		return "iOS"
+	case strings.Contains(ua, "android"):
+		return "Android"
+	case strings.Contains(ua, "windows"):
+		return "Windows"
+	case strings.Contains(ua, "mac os x") || strings.Contains(ua, "macintosh"):
+		return "macOS"
+	case strings.Contains(ua, "cros"):
+		return "ChromeOS"
+	case strings.Contains(ua, "linux"):
+		return "Linux"
+	default:
+		return UnknownValue
+	}
+}
+
+func detectBrowser(ua string) string {
+	switch {
+	case strings.Contains(ua, "fban") || strings.Contains(ua, "fbav") || strings.Contains(ua, "fb_iab"):
+		return "Facebook WebView"
+	case strings.Contains(ua, "instagram"):
+		return "Instagram WebView"
+	case strings.Contains(ua, "musical_ly") || strings.Contains(ua, "bytedancewebview") || strings.Contains(ua, "tiktok"):
+		return "TikTok WebView"
+	case strings.Contains(ua, "samsungbrowser"):
+		return "Samsung Internet"
+	case strings.Contains(ua, "edg/") || strings.Contains(ua, "edga") || strings.Contains(ua, "edgios"):
+		return "Edge"
+	case strings.Contains(ua, "opr/") || strings.Contains(ua, "opera"):
+		return "Opera"
+	case strings.Contains(ua, "yabrowser"):
+		return "Yandex Browser"
+	case strings.Contains(ua, "firefox") || strings.Contains(ua, "fxios"):
+		return "Firefox"
+	case strings.Contains(ua, "chrome") || strings.Contains(ua, "crios"):
+		return "Chrome"
+	case strings.Contains(ua, "safari"):
+		return "Safari"
+	default:
+		return UnknownValue
+	}
+}
+
+func detectDeviceType(ua, os string) string {
+	switch {
+	case strings.Contains(ua, "smart-tv") || strings.Contains(ua, "smarttv") || strings.Contains(ua, "appletv") || strings.Contains(ua, "crkey"):
+		return "Smart TV"
+	case strings.Contains(ua, "ipad") || strings.Contains(ua, "tablet") || (strings.Contains(ua, "android") && !strings.Contains(ua, "mobile")):
+		return "Планшеты"
+	case strings.Contains(ua, "mobile") || strings.Contains(ua, "iphone") || strings.Contains(ua, "ipod") || os == "Android" || os == "iOS":
+		return "Мобильные"
+	case os == "Windows" || os == "macOS" || os == "Linux" || os == "ChromeOS":
+		return "Десктоп"
+	default:
+		return UnknownValue
+	}
+}
+
+func detectDeviceModel(rawUA, ua string) string {
+	switch {
+	case strings.Contains(ua, "iphone"):
+		return "iPhone"
+	case strings.Contains(ua, "ipad"):
+		return "iPad"
+	case strings.Contains(ua, "sm-s92"):
+		return "Samsung Galaxy S24"
+	case strings.Contains(ua, "sm-s91"):
+		return "Samsung Galaxy S23"
+	case strings.Contains(ua, "sm-a55") || strings.Contains(ua, "sm-a54"):
+		return "Samsung Galaxy A55"
+	case strings.Contains(ua, "pixel 9"):
+		return "Google Pixel 9"
+	case strings.Contains(ua, "pixel 8"):
+		return "Google Pixel 8"
+	case strings.Contains(ua, "xiaomi") || strings.Contains(ua, "redmi") || strings.Contains(ua, "poco"):
+		return "Xiaomi / Redmi"
+	case strings.Contains(ua, "oneplus"):
+		return "OnePlus"
+	case strings.Contains(ua, "huawei"):
+		return "Huawei"
+	case strings.Contains(rawUA, "Macintosh"):
+		return "Mac"
+	default:
+		return UnknownValue
+	}
+}
+
+type carrierRule struct {
+	name     string
+	keywords []string
+}
+
+var mobileCarrierRules = []carrierRule{
+	// CIS (RU / UA / KZ / BY / UZ)
+	{"Beeline", []string{"vimpelcom", "pvimpelcom", "beeline", "ka-tel", "kar-tel", "unitel llc"}},
+	{"MTS", []string{"mts pjsc", "mobile telesystems", "mgts", "jllc mobile telesystems"}},
+	{"MegaFon", []string{"megafon", "pjsc megafon", "netbynet"}},
+	{"Tele2 / T2", []string{"t2 mobile", "tele2", "t2 rtk", "rostelecom mobile", "mobile telecom-service"}},
+	{"Yota", []string{"yota", "scartel"}},
+	{"Kyivstar", []string{"kyivstar"}},
+	{"Vodafone", []string{"vodafone", "vf ukraine", "mts ukraine"}},
+	{"Lifecell", []string{"lifecell", "astelit"}},
+	{"Kcell / Activ", []string{"kcell", "activ"}},
+	{"A1", []string{"a1 belarus", "velcom", "a1 telekom"}},
+	{"Ucell / Uzmobile", []string{"ucell", "coscom", "uzmobile", "uzbektelecom"}},
+	// US / CA
+	{"T-Mobile", []string{"t-mobile", "tmobile", "sprint"}},
+	{"AT&T", []string{"at&t mobility", "att mobility", "cingular"}},
+	{"Verizon", []string{"verizon wireless", "cellco partnership"}},
+	{"Rogers", []string{"rogers wireless", "rogers communications"}},
+	{"Bell", []string{"bell mobility"}},
+	{"Telus", []string{"telus mobility"}},
+	// Europe
+	{"Orange", []string{"orange s.a", "orange polska", "orange espagne", "orange romania", "orange mobile"}},
+	{"O2 / Telefonica", []string{"telefonica", "o2 uk", "o2 deutschland", "o2 czech", "movistar"}},
+	{"Deutsche Telekom", []string{"deutsche telekom", "telekom deutschland"}},
+	{"Three", []string{"hutchison 3g", "three uk", "hi3g"}},
+	{"EE", []string{"ee limited", "everything everywhere"}},
+	{"TIM", []string{"telecom italia mobile", "tim s.p.a"}},
+	{"WindTre", []string{"wind tre", "windtre"}},
+	{"Iliad / Free Mobile", []string{"free mobile", "iliad italia"}},
+	{"SFR", []string{"societe francaise du radiotelephone", "sfr"}},
+	{"Bouygues", []string{"bouygues telecom"}},
+	{"Play", []string{"p4 sp", "play mobile"}},
+	{"Plus", []string{"polkomtel"}},
+	{"Swisscom", []string{"swisscom"}},
+	{"Telia", []string{"telia"}},
+	{"Elisa", []string{"elisa oyj"}},
+	{"Turkcell", []string{"turkcell"}},
+	{"Turk Telekom", []string{"avea", "turk telekom"}},
+	// LATAM & Asia
+	{"Claro", []string{"claro", "america movil", "telcel"}},
+	{"Vivo", []string{"telefonica brasil", "vivo"}},
+	{"Jio", []string{"reliance jio"}},
+	{"Airtel", []string{"bharti airtel"}},
+	{"NTT Docomo", []string{"ntt docomo"}},
+	{"SoftBank", []string{"softbank"}},
+	{"KT / SK Telecom", []string{"sk telecom", "kt corporation", "lg uplus"}},
+}
+
+func detectMobileOperator(isp string) string {
+	low := strings.ToLower(strings.TrimSpace(isp))
+	if low == "" {
+		return ""
+	}
+	for _, rule := range mobileCarrierRules {
+		for _, kw := range rule.keywords {
+			if strings.Contains(low, kw) {
+				return rule.name
+			}
+		}
+	}
+	return ""
+}

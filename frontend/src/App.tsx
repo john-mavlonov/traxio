@@ -1,0 +1,530 @@
+import { useEffect, useState } from 'react'
+import { Sidebar } from './components/layout/Sidebar'
+import { Topbar } from './components/layout/Topbar'
+import { MobileBottomNav } from './components/layout/MobileBottomNav'
+import { CommandSearchModal } from './components/CommandSearchModal'
+import { CreateCampaignModal } from './components/CreateEntityModals'
+import { ToastList, type ToastItem, type ToastType } from './components/ui/Toast'
+import { LoginPage } from './pages/LoginPage'
+import { PublicShortenerPage } from './pages/PublicShortenerPage'
+import { DashboardPage } from './pages/DashboardPage'
+import { CampaignsPage } from './pages/CampaignsPage'
+import { CampaignDetailPage } from './pages/CampaignDetailPage'
+import { StreamEditorPage } from './pages/StreamEditorPage'
+import { ReportsPage } from './pages/ReportsPage'
+import { LogsPage } from './pages/LogsPage'
+import {
+  DomainsPage,
+  LandingsPage,
+  NetworksPage,
+  OffersPage,
+  SettingsPage,
+  SourcesPage,
+} from './pages/CatalogPages'
+import { DEFAULT_DASHBOARD_PREFS, type DashboardPreferences } from './data/dashboardCatalog'
+import { DEFAULT_FILTER_DICTIONARIES } from './data/filterDictionaries'
+import { api, getAuthToken, setAuthToken } from './api/client'
+import type { DateRange } from './components/ui/DateRangePicker'
+import type { SelectOption } from './components/ui/CustomSelect'
+import type { Campaign, NavSection, Stream } from './types/traxio'
+
+const SECTION_TITLES: Record<NavSection, { title: string; subtitle: string }> = {
+  dashboard: { title: 'Дашборд', subtitle: 'Главная / Сводка трафика и клоакинга' },
+  campaigns: { title: 'Кампании', subtitle: 'Управление кампаниями, потоками и фильтрами' },
+  landings: { title: 'Лендинги', subtitle: 'Локальные ZIP-лендинги и White Pages' },
+  offers: { title: 'Офферы', subtitle: 'Офферы, выплаты и дневные капы' },
+  networks: { title: 'Партнёрки', subtitle: 'Партнёрские сети и S2S Postback' },
+  sources: { title: 'Источники', subtitle: 'Источники трафика и исходящие конверсии' },
+  domains: { title: 'Домены', subtitle: 'Парковка доменов и Caddy Auto-SSL' },
+  reports: { title: 'Отчёты', subtitle: 'Многоуровневая аналитика ClickHouse' },
+  logs: { title: 'Логи кликов', subtitle: 'Инспектор трафика, клоакинга и постбэков' },
+  settings: { title: 'Настройки', subtitle: 'Конфигурация движка, безопасность, 2FA и аудит' },
+}
+
+const PREFS_STORAGE_KEY = 'traxio_dashboard_prefs_v1'
+const DICT_STORAGE_KEY = 'traxio_filter_dicts_v1'
+
+function todayISO() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+export function App() {
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/'
+  const [routeMode, setRouteMode] = useState<'loading' | 'admin' | 'shortener' | 'not_found'>('loading')
+  const [backendOnline, setBackendOnline] = useState(true)
+  const [authenticated, setAuthenticated] = useState<boolean>(() => Boolean(getAuthToken()))
+
+  const [activeSection, setActiveSection] = useState<NavSection>('dashboard')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [dateRange, setDateRange] = useState<DateRange>(() => {
+    const t = todayISO()
+    return { from: t, to: t, presetLabel: 'Сегодня' }
+  })
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [createCampOpen, setCreateCampOpen] = useState(false)
+
+  const [dashboardPrefs, setDashboardPrefs] = useState<DashboardPreferences>(() => {
+    try {
+      const saved = localStorage.getItem(PREFS_STORAGE_KEY)
+      return saved ? (JSON.parse(saved) as DashboardPreferences) : DEFAULT_DASHBOARD_PREFS
+    } catch {
+      return DEFAULT_DASHBOARD_PREFS
+    }
+  })
+
+  const [dictionaries, setDictionaries] = useState<Record<string, SelectOption[]>>(() => {
+    try {
+      const saved = localStorage.getItem(DICT_STORAGE_KEY)
+      return saved
+        ? { ...DEFAULT_FILTER_DICTIONARIES, ...(JSON.parse(saved) as Record<string, SelectOption[]>) }
+        : DEFAULT_FILTER_DICTIONARIES
+    } catch {
+      return DEFAULT_FILTER_DICTIONARIES
+    }
+  })
+
+  const [campaigns, setCampaigns] = useState<Campaign[]>([])
+  const [domains, setDomains] = useState<string[]>([])
+  const [sources, setSources] = useState<string[]>([])
+  const [landings, setLandings] = useState<{ id: string; name: string }[]>([])
+  const [offers, setOffers] = useState<{ id: string; name: string }[]>([])
+  const [networks, setNetworks] = useState<{ id: string; name: string }[]>([])
+
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null)
+  const [editingStreamId, setEditingStreamId] = useState<string | null>(null)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+
+  const showToast = (message: string, type: ToastType = 'success') => {
+    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    setToasts((prev) => [...prev.slice(-3), { id, type, message }])
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id))
+    }, 4200)
+  }
+
+  useEffect(() => {
+    api.health().then(setBackendOnline)
+    api.checkAdminPath(pathname).then((res) => {
+      if (res.isAdminPath) {
+        setRouteMode('admin')
+      } else if (pathname === '/') {
+        setRouteMode('shortener')
+      } else {
+        setRouteMode('not_found')
+      }
+    })
+  }, [pathname])
+
+  const syncAll = () => {
+    if (!getAuthToken()) return
+    api
+      .listCampaigns()
+      .then((list) => setCampaigns(Array.isArray(list) ? list : []))
+      .catch((e) => {
+        if (e instanceof Error && e.message === 'UNAUTHORIZED') setAuthenticated(false)
+      })
+    api
+      .listDomains()
+      .then((list) => setDomains(Array.isArray(list) ? list.map((d: any) => d.domain) : []))
+      .catch(() => {})
+    api
+      .listSources()
+      .then((list) => setSources(Array.isArray(list) ? list.map((s: any) => s.name) : []))
+      .catch(() => {})
+    api
+      .listLandings()
+      .then((list) => setLandings(Array.isArray(list) ? list.map((l: any) => ({ id: l.id, name: l.name })) : []))
+      .catch(() => {})
+    api
+      .listOffers()
+      .then((list) => setOffers(Array.isArray(list) ? list.map((o: any) => ({ id: o.id, name: o.name })) : []))
+      .catch(() => {})
+    api
+      .listNetworks()
+      .then((list) => setNetworks(Array.isArray(list) ? list.map((n: any) => ({ id: n.id, name: n.name })) : []))
+      .catch(() => {})
+    api
+      .listDictionaries()
+      .then((opts) => {
+        if (!Array.isArray(opts) || opts.length === 0) return
+        setDictionaries((prev) => {
+          const next = { ...prev }
+          for (const o of opts) {
+            const cur = next[o.filterKey] ?? []
+            if (!cur.some((x) => x.value === o.value)) {
+              next[o.filterKey] = [...cur, { value: o.value, label: o.label, badge: 'Свой' }]
+            }
+          }
+          return next
+        })
+      })
+      .catch(() => {})
+  }
+
+  useEffect(() => {
+    if (routeMode === 'admin' && authenticated) syncAll()
+  }, [routeMode, authenticated])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSearchOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  if (routeMode === 'loading') {
+    return <div className="min-h-screen bg-[#070B14]" />
+  }
+
+  if (routeMode === 'shortener') {
+    return <PublicShortenerPage is404={false} />
+  }
+
+  if (routeMode === 'not_found') {
+    return <PublicShortenerPage is404={true} />
+  }
+
+  if (!authenticated) {
+    return (
+      <LoginPage
+        backendOnline={backendOnline}
+        onSuccess={() => setAuthenticated(true)}
+        onEnterDemo={() => setAuthenticated(true)}
+      />
+    )
+  }
+
+  const handleSaveDashboardPrefs = (next: DashboardPreferences) => {
+    setDashboardPrefs(next)
+    try {
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next))
+    } catch {
+      // ignore
+    }
+    api.savePreference('dashboard', next).catch(() => {})
+    showToast('Настройки дашборда применены', 'success')
+  }
+
+  const handleAddDictionaryOption = (filterKey: string, option: SelectOption) => {
+    setDictionaries((prev) => {
+      const existing = prev[filterKey] ?? []
+      if (existing.some((o) => o.value === option.value)) return prev
+      const updated = { ...prev, [filterKey]: [...existing, option] }
+      try {
+        localStorage.setItem(DICT_STORAGE_KEY, JSON.stringify(updated))
+      } catch {
+        // ignore
+      }
+      return updated
+    })
+    api.addDictionaryOption(filterKey, option.label, option.value).catch(() => {})
+    showToast(`«${option.label}» сохранено в словарь`, 'success')
+  }
+
+  const selectedCampaign = campaigns.find((c) => c.id === selectedCampaignId) ?? null
+  const editingStream =
+    selectedCampaign?.streams.find((s) => s.id === editingStreamId) ?? null
+
+  const handleSelectSection = (section: NavSection) => {
+    setActiveSection(section)
+    setSelectedCampaignId(null)
+    setEditingStreamId(null)
+  }
+
+  const handleOpenCampaign = (campaignId: string) => {
+    setActiveSection('campaigns')
+    setSelectedCampaignId(campaignId)
+    setEditingStreamId(null)
+  }
+
+  const handleCreateCampaignSubmit = async (data: {
+    name: string
+    groupName: string
+    alias: string
+    domain: string
+    source: string
+    costValue: number
+  }) => {
+    try {
+      const created = await api.createCampaign({ ...data, costModel: 'cpc' })
+      setCampaigns((prev) => [created, ...prev])
+      handleOpenCampaign(created.id)
+      showToast(`Кампания «${created.name}» создана`, 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ошибка создания кампании', 'error')
+    }
+  }
+
+  const handleAddStream = async () => {
+    if (!selectedCampaign) return
+    const nextPos = selectedCampaign.streams.length + 1
+    try {
+      const created = await api.createStream(selectedCampaign.id, {
+        position: nextPos,
+        name: `Поток #${nextPos}`,
+        type: 'regular',
+        active: true,
+        weight: 100,
+        schemaType: 'landings_offers',
+        actionType: 'redirect_302',
+        landings: [],
+        offers: [],
+        filterRelation: 'AND',
+        filters: [],
+      })
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === selectedCampaign.id ? { ...c, streams: [...c.streams, created] } : c,
+        ),
+      )
+      setEditingStreamId(created.id)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ошибка создания потока', 'error')
+    }
+  }
+
+  const handleSaveStream = async (updated: Stream) => {
+    if (!selectedCampaign) return
+    try {
+      await api.updateStream(updated.id, updated)
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === selectedCampaign.id
+            ? { ...c, streams: c.streams.map((s) => (s.id === updated.id ? updated : s)) }
+            : c,
+        ),
+      )
+      setEditingStreamId(null)
+      showToast(`Поток «${updated.name}» сохранён`, 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ошибка сохранения потока', 'error')
+    }
+  }
+
+  const handleToggleStream = (streamId: string) => {
+    if (!selectedCampaign) return
+    const target = selectedCampaign.streams.find((s) => s.id === streamId)
+    if (!target) return
+    api.updateStream(streamId, { ...target, active: !target.active }).catch(() => {})
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === selectedCampaign.id
+          ? {
+              ...c,
+              streams: c.streams.map((s) =>
+                s.id === streamId ? { ...s, active: !s.active } : s,
+              ),
+            }
+          : c,
+      ),
+    )
+  }
+
+  const handleDeleteStream = (streamId: string) => {
+    if (!selectedCampaign) return
+    api.deleteStream(streamId).catch(() => {})
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === selectedCampaign.id
+          ? { ...c, streams: c.streams.filter((s) => s.id !== streamId) }
+          : c,
+      ),
+    )
+    showToast('Поток удалён', 'warning')
+  }
+
+  const handleCloneStream = async (streamId: string) => {
+    if (!selectedCampaign) return
+    await api.cloneStream(streamId).catch(() => {})
+    syncAll()
+    showToast('Поток клонирован', 'success')
+  }
+
+  const handleReorderStreams = async (streamIds: string[]) => {
+    if (!selectedCampaign) return
+    setCampaigns((prev) =>
+      prev.map((c) => {
+        if (c.id !== selectedCampaign.id) return c
+        const map = new Map(c.streams.map((s) => [s.id, s]))
+        const reordered = streamIds
+          .map((id, idx) => {
+            const st = map.get(id)
+            return st ? { ...st, position: idx + 1 } : null
+          })
+          .filter(Boolean) as Stream[]
+        return { ...c, streams: reordered }
+      }),
+    )
+    try {
+      await api.reorderStreams(selectedCampaign.id, streamIds)
+      showToast('Порядок потоков обновлён', 'success')
+    } catch {
+      showToast('Не удалось сохранить порядок потоков', 'error')
+    }
+  }
+
+  const handleLogout = () => {
+    setAuthToken(null)
+    setAuthenticated(false)
+  }
+
+  const meta = SECTION_TITLES[activeSection]
+
+  return (
+    <div className="min-h-screen bg-[#0A0D14] text-[#F1F5F9]">
+      <Sidebar
+        activeSection={activeSection}
+        collapsed={sidebarCollapsed}
+        onSelect={handleSelectSection}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+      />
+
+      <div
+        className={`flex flex-col min-h-screen transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-[232px]'
+        }`}
+      >
+        <Topbar
+          title={
+            editingStream && selectedCampaign
+              ? `${selectedCampaign.name} — Поток`
+              : selectedCampaign
+                ? selectedCampaign.name
+                : meta.title
+          }
+          subtitle={
+            editingStream
+              ? 'Настройка схемы и динамических фильтров'
+              : selectedCampaign
+                ? `Домен: ${selectedCampaign.domain} · Источник: ${selectedCampaign.source}`
+                : meta.subtitle
+          }
+          dateRange={dateRange}
+          onDateRangeChange={setDateRange}
+          onOpenSearch={() => setSearchOpen(true)}
+          onCreateCampaign={() => setCreateCampOpen(true)}
+          onGoHome={() => handleSelectSection('dashboard')}
+          onLogout={handleLogout}
+        />
+
+        <main className="flex-1 px-3.5 py-4 sm:p-6 pb-24 lg:pb-8 max-w-[1600px] w-full mx-auto">
+          {activeSection === 'dashboard' && (
+            <DashboardPage
+              campaigns={campaigns}
+              dateRange={dateRange}
+              onDateRangeChange={setDateRange}
+              preferences={dashboardPrefs}
+              onPreferencesChange={handleSaveDashboardPrefs}
+              onOpenCampaign={handleOpenCampaign}
+              onOpenLogs={() => handleSelectSection('logs')}
+            />
+          )}
+
+          {activeSection === 'campaigns' && !selectedCampaign && (
+            <CampaignsPage
+              campaigns={campaigns}
+              onOpenCampaign={handleOpenCampaign}
+              onCreateCampaign={() => setCreateCampOpen(true)}
+              onRefresh={syncAll}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeSection === 'campaigns' && selectedCampaign && !editingStream && (
+            <CampaignDetailPage
+              campaign={selectedCampaign}
+              domains={domains}
+              sources={sources}
+              onBack={() => setSelectedCampaignId(null)}
+              onUpdateCampaign={async (patch) => {
+                try {
+                  const res = await api.updateCampaign(selectedCampaign.id, patch)
+                  setCampaigns((prev) =>
+                    prev.map((c) =>
+                      c.id === selectedCampaign.id
+                        ? { ...c, ...patch, alias: res.alias || patch.alias, status: patch.status as Campaign['status'] }
+                        : c,
+                    ),
+                  )
+                  showToast('Настройки кампании сохранены', 'success')
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Ошибка сохранения', 'error')
+                }
+              }}
+              onDeleteCampaign={async () => {
+                await api.deleteCampaign(selectedCampaign.id).catch(() => {})
+                setCampaigns((prev) => prev.filter((c) => c.id !== selectedCampaign.id))
+                setSelectedCampaignId(null)
+                showToast('Кампания удалена', 'warning')
+              }}
+              onEditStream={(id) => setEditingStreamId(id)}
+              onAddStream={handleAddStream}
+              onToggleStream={handleToggleStream}
+              onDeleteStream={handleDeleteStream}
+              onCloneStream={handleCloneStream}
+              onReorderStreams={handleReorderStreams}
+              onOpenReports={() => handleSelectSection('reports')}
+            />
+          )}
+
+          {activeSection === 'campaigns' && selectedCampaign && editingStream && (
+            <StreamEditorPage
+              campaign={selectedCampaign}
+              stream={editingStream}
+              dictionaries={dictionaries}
+              availableLandings={landings}
+              availableOffers={offers}
+              onAddDictionaryOption={handleAddDictionaryOption}
+              onCancel={() => setEditingStreamId(null)}
+              onSave={handleSaveStream}
+            />
+          )}
+
+          {activeSection === 'landings' && <LandingsPage onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'offers' && <OffersPage onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'networks' && <NetworksPage onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'sources' && <SourcesPage onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'domains' && <DomainsPage onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'reports' && <ReportsPage dateRange={dateRange} />}
+          {activeSection === 'logs' && <LogsPage />}
+          {activeSection === 'settings' && <SettingsPage onNotify={showToast} />}
+        </main>
+      </div>
+
+      <MobileBottomNav activeSection={activeSection} onSelect={handleSelectSection} />
+
+      <CommandSearchModal
+        open={searchOpen}
+        campaigns={campaigns}
+        domains={domains}
+        landings={landings}
+        offers={offers}
+        networks={networks}
+        sources={sources}
+        onClose={() => setSearchOpen(false)}
+        onSelectCampaign={handleOpenCampaign}
+        onNavigate={handleSelectSection}
+      />
+
+      <CreateCampaignModal
+        open={createCampOpen}
+        domains={domains}
+        sources={sources}
+        onClose={() => setCreateCampOpen(false)}
+        onSubmit={handleCreateCampaignSubmit}
+      />
+
+      <ToastList
+        items={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+    </div>
+  )
+}
+
+export default App

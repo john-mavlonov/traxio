@@ -1,0 +1,1092 @@
+package api
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"traxio/internal/models"
+)
+
+var aliasCleaner = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+func sanitizeAlias(raw string) string {
+	clean := strings.Trim(aliasCleaner.ReplaceAllString(strings.ToLower(strings.TrimSpace(raw)), "-"), "-_")
+	if clean == "" {
+		return uuid.NewString()[:6]
+	}
+	return clean
+}
+
+func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rows, err := s.store.PG.Query(ctx, `
+		SELECT id, name, COALESCE(group_name, 'Общие'), alias, token, domain_name, source_name, cost_model, cost_value, status
+		FROM campaigns ORDER BY created_at DESC`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+
+	list := []models.Campaign{}
+	byID := map[string]int{}
+	for rows.Next() {
+		var c models.Campaign
+		if err := rows.Scan(&c.ID, &c.Name, &c.GroupName, &c.Alias, &c.Token, &c.Domain, &c.Source, &c.CostModel, &c.CostValue, &c.Status); err == nil {
+			c.Streams = []models.Stream{}
+			byID[c.ID] = len(list)
+			list = append(list, c)
+		}
+	}
+
+	// Attach streams
+	stRows, err := s.store.PG.Query(ctx, `
+		SELECT id, campaign_id, position, name, stream_type, active, weight, schema_type, action_type, redirect_url,
+		       landings_json, offers_json, filter_relation, filters_json, comment
+		FROM streams ORDER BY position ASC`)
+	if err == nil {
+		defer stRows.Close()
+		for stRows.Next() {
+			var st models.Stream
+			var lpRaw, ofRaw, fltRaw []byte
+			if err := stRows.Scan(
+				&st.ID, &st.CampaignID, &st.Position, &st.Name, &st.Type, &st.Active, &st.Weight,
+				&st.SchemaType, &st.ActionType, &st.RedirectURL,
+				&lpRaw, &ofRaw, &st.FilterRelation, &fltRaw, &st.Comment,
+			); err == nil {
+				_ = json.Unmarshal(lpRaw, &st.Landings)
+				_ = json.Unmarshal(ofRaw, &st.Offers)
+				_ = json.Unmarshal(fltRaw, &st.Filters)
+				if st.Landings == nil {
+					st.Landings = []models.StreamLandingItem{}
+				}
+				if st.Offers == nil {
+					st.Offers = []models.StreamOfferItem{}
+				}
+				if st.Filters == nil {
+					st.Filters = []models.StreamFilter{}
+				}
+				if idx, ok := byID[st.CampaignID]; ok {
+					list[idx].Streams = append(list[idx].Streams, st)
+				}
+			}
+		}
+	}
+
+	// Enrich campaigns with ClickHouse click stats
+	chRows, err := s.store.CH.Query(ctx, `
+		SELECT campaign_id, count(), countIf(is_unique_campaign = 1), countIf(is_bot = 1), sum(cost)
+		FROM traxio.clicks
+		GROUP BY campaign_id`)
+	if err == nil {
+		defer chRows.Close()
+		for chRows.Next() {
+			var cid string
+			var clicks, uniq, bots uint64
+			var cost float64
+			if err := chRows.Scan(&cid, &clicks, &uniq, &bots, &cost); err == nil {
+				if idx, ok := byID[cid]; ok {
+					list[idx].Clicks = clicks
+					list[idx].UniqueClicks = uniq
+					list[idx].BotsCount = bots
+					if clicks > 0 {
+						list[idx].BotsPercent = (float64(bots) / float64(clicks)) * 100
+					}
+					list[idx].Cost = cost
+				}
+			}
+		}
+	}
+
+	// Enrich campaigns with ClickHouse conversions
+	cvRows, err := s.store.CH.Query(ctx, `
+		SELECT campaign_id, count(), sumIf(payout, status IN ('sale', 'deposit'))
+		FROM traxio.conversions
+		GROUP BY campaign_id`)
+	if err == nil {
+		defer cvRows.Close()
+		for cvRows.Next() {
+			var cid string
+			var convs uint64
+			var rev float64
+			if err := cvRows.Scan(&cid, &convs, &rev); err == nil {
+				if idx, ok := byID[cid]; ok {
+					list[idx].Leads = convs
+					list[idx].Revenue = rev
+					if list[idx].Clicks > 0 {
+						list[idx].CR = (float64(convs) / float64(list[idx].Clicks)) * 100
+					}
+					list[idx].Profit = rev - list[idx].Cost
+					if list[idx].Cost > 0 {
+						list[idx].ROI = (list[idx].Profit / list[idx].Cost) * 100
+					}
+				}
+			}
+		}
+	}
+
+	// Enrich individual streams with ClickHouse click & conversion stats
+	type streamStat struct {
+		clicks uint64
+		uniq   uint64
+		cost   float64
+		leads  uint64
+		rev    float64
+	}
+	stStats := map[string]*streamStat{}
+	stClickRows, err := s.store.CH.Query(ctx, `
+		SELECT stream_id, count(), countIf(is_unique_stream = 1), sum(cost)
+		FROM traxio.clicks
+		WHERE stream_id != ''
+		GROUP BY stream_id`)
+	if err == nil {
+		defer stClickRows.Close()
+		for stClickRows.Next() {
+			var sid string
+			var clicks, uniq uint64
+			var cost float64
+			if err := stClickRows.Scan(&sid, &clicks, &uniq, &cost); err == nil {
+				stStats[sid] = &streamStat{clicks: clicks, uniq: uniq, cost: cost}
+			}
+		}
+	}
+	stConvRows, err := s.store.CH.Query(ctx, `
+		SELECT c.stream_id, count(), sumIf(v.payout, v.status IN ('sale', 'deposit'))
+		FROM traxio.conversions v
+		INNER JOIN traxio.clicks c ON c.click_id = v.click_id
+		WHERE c.stream_id != ''
+		GROUP BY c.stream_id`)
+	if err == nil {
+		defer stConvRows.Close()
+		for stConvRows.Next() {
+			var sid string
+			var leads uint64
+			var rev float64
+			if err := stConvRows.Scan(&sid, &leads, &rev); err == nil {
+				if stStats[sid] == nil {
+					stStats[sid] = &streamStat{}
+				}
+				stStats[sid].leads = leads
+				stStats[sid].rev = rev
+			}
+		}
+	}
+	for i := range list {
+		for j := range list[i].Streams {
+			sid := list[i].Streams[j].ID
+			if st, ok := stStats[sid]; ok {
+				list[i].Streams[j].Clicks = st.clicks
+				list[i].Streams[j].UniqueClicks = st.uniq
+				list[i].Streams[j].Leads = st.leads
+				if st.cost > 0 {
+					list[i].Streams[j].ROI = ((st.rev - st.cost) / st.cost) * 100
+				}
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleCreateCampaign(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name      string  `json:"name"`
+		GroupName string  `json:"groupName"`
+		Alias     string  `json:"alias"`
+		Domain    string  `json:"domain"`
+		Source    string  `json:"source"`
+		CostModel string  `json:"costModel"`
+		CostValue float64 `json:"costValue"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name required"})
+		return
+	}
+	body.Alias = sanitizeAlias(body.Alias)
+	if strings.TrimSpace(body.GroupName) == "" {
+		body.GroupName = "Общие"
+	}
+	if body.CostModel == "" {
+		body.CostModel = "cpc"
+	}
+
+	var id, token string
+	err := s.store.PG.QueryRow(r.Context(), `
+		INSERT INTO campaigns (name, group_name, alias, domain_name, source_name, cost_model, cost_value)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id, token
+	`, body.Name, strings.TrimSpace(body.GroupName), body.Alias, body.Domain, body.Source, body.CostModel, body.CostValue).Scan(&id, &token)
+	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "Кампания с таким алиасом уже существует"})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusCreated, models.Campaign{
+		ID: id, Name: body.Name, GroupName: strings.TrimSpace(body.GroupName), Alias: body.Alias, Token: token,
+		Domain: body.Domain, Source: body.Source, CostModel: body.CostModel, CostValue: body.CostValue,
+		Status: "active", Streams: []models.Stream{},
+	})
+}
+
+func (s *Server) handleUpdateCampaign(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var body struct {
+		Name      string  `json:"name"`
+		GroupName string  `json:"groupName"`
+		Alias     string  `json:"alias"`
+		Domain    string  `json:"domain"`
+		Source    string  `json:"source"`
+		CostModel string  `json:"costModel"`
+		CostValue float64 `json:"costValue"`
+		Status    string  `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	body.Alias = sanitizeAlias(body.Alias)
+	if strings.TrimSpace(body.GroupName) == "" {
+		body.GroupName = "Общие"
+	}
+	if body.CostModel == "" {
+		body.CostModel = "cpc"
+	}
+	if body.Status == "" {
+		body.Status = "active"
+	}
+	_, err := s.store.PG.Exec(r.Context(), `
+		UPDATE campaigns SET name=$1, group_name=$2, alias=$3, domain_name=$4, source_name=$5, cost_model=$6, cost_value=$7, status=$8, updated_at=now()
+		WHERE id=$9`, body.Name, strings.TrimSpace(body.GroupName), body.Alias, body.Domain, body.Source, body.CostModel, body.CostValue, body.Status, id)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "alias": body.Alias})
+}
+
+func (s *Server) handleDeleteCampaign(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	_, err := s.store.PG.Exec(r.Context(), `DELETE FROM campaigns WHERE id=$1`, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleCreateStream(w http.ResponseWriter, r *http.Request) {
+	campID := chi.URLParam(r, "id")
+	var st models.Stream
+	if err := json.NewDecoder(r.Body).Decode(&st); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if st.Type == "" {
+		st.Type = "regular"
+	}
+	if st.SchemaType == "" {
+		st.SchemaType = "landings_offers"
+	}
+	if st.ActionType == "" {
+		st.ActionType = "redirect_302"
+	}
+	if st.FilterRelation == "" {
+		st.FilterRelation = "AND"
+	}
+	lpJSON, _ := json.Marshal(st.Landings)
+	ofJSON, _ := json.Marshal(st.Offers)
+	fltJSON, _ := json.Marshal(st.Filters)
+
+	err := s.store.PG.QueryRow(r.Context(), `
+		INSERT INTO streams (campaign_id, position, name, stream_type, active, weight, schema_type, action_type, redirect_url, landings_json, offers_json, filter_relation, filters_json, comment)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		RETURNING id
+	`, campID, st.Position, st.Name, st.Type, st.Active, st.Weight, st.SchemaType, st.ActionType, st.RedirectURL, lpJSON, ofJSON, st.FilterRelation, fltJSON, st.Comment).Scan(&st.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	st.CampaignID = campID
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusCreated, st)
+}
+
+func (s *Server) handleUpdateStream(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var st models.Stream
+	if err := json.NewDecoder(r.Body).Decode(&st); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	lpJSON, _ := json.Marshal(st.Landings)
+	ofJSON, _ := json.Marshal(st.Offers)
+	fltJSON, _ := json.Marshal(st.Filters)
+
+	_, err := s.store.PG.Exec(r.Context(), `
+		UPDATE streams
+		SET position=$1, name=$2, stream_type=$3, active=$4, weight=$5,
+		    schema_type=$6, action_type=$7, redirect_url=$8,
+		    landings_json=$9, offers_json=$10, filter_relation=$11, filters_json=$12, comment=$13, updated_at=now()
+		WHERE id=$14
+	`, st.Position, st.Name, st.Type, st.Active, st.Weight,
+		st.SchemaType, st.ActionType, st.RedirectURL,
+		lpJSON, ofJSON, st.FilterRelation, fltJSON, st.Comment, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleDeleteStream(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	_, err := s.store.PG.Exec(r.Context(), `DELETE FROM streams WHERE id=$1`, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleCloneStream(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var newID string
+	err := s.store.PG.QueryRow(r.Context(), `
+		INSERT INTO streams (campaign_id, position, name, stream_type, active, weight, schema_type, action_type, redirect_url, landings_json, offers_json, filter_relation, filters_json, comment)
+		SELECT campaign_id, position + 1, name || ' (копия)', stream_type, active, weight, schema_type, action_type, redirect_url, landings_json, offers_json, filter_relation, filters_json, comment
+		FROM streams WHERE id = $1
+		RETURNING id
+	`, id).Scan(&newID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusCreated, map[string]string{"id": newID})
+}
+
+/* ==================== CUSTOM FILTER DICTIONARIES + AUTO-HARVEST ==================== */
+func (s *Server) handleListCustomDictionaries(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.PG.Query(r.Context(), `SELECT id, filter_key, label, value FROM custom_filter_options ORDER BY created_at ASC`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	out := []models.CustomFilterOption{}
+	seen := map[string]bool{}
+	for rows.Next() {
+		var item models.CustomFilterOption
+		if err := rows.Scan(&item.ID, &item.FilterKey, &item.Label, &item.Value); err == nil {
+			out = append(out, item)
+			seen[item.FilterKey+":"+strings.ToLower(item.Value)] = true
+		}
+	}
+
+	// Auto-harvest real ISPs, Mobile Operators, and Cities observed in ClickHouse traffic
+	harvest := []struct {
+		filterKey string
+		col       string
+	}{
+		{"isp", "isp"},
+		{"operator", "mobile_operator"},
+		{"city", "city"},
+	}
+	for _, h := range harvest {
+		chRows, err := s.store.CH.Query(r.Context(),
+			`SELECT DISTINCT `+h.col+` FROM traxio.clicks WHERE `+h.col+` != '' AND `+h.col+` != '__unknown__' LIMIT 250`)
+		if err != nil {
+			continue
+		}
+		for chRows.Next() {
+			var v string
+			if err := chRows.Scan(&v); err == nil && strings.TrimSpace(v) != "" {
+				k := h.filterKey + ":" + strings.ToLower(v)
+				if !seen[k] {
+					seen[k] = true
+					out = append(out, models.CustomFilterOption{
+						ID:        "auto-" + h.filterKey + "-" + v,
+						FilterKey: h.filterKey,
+						Label:     v,
+						Value:     v,
+					})
+				}
+			}
+		}
+		_ = chRows.Close()
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleAddCustomDictionaryOption(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	var body struct {
+		Label string `json:"label"`
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Label) == "" || strings.TrimSpace(body.Value) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Укажите название и значение"})
+		return
+	}
+	var id string
+	err := s.store.PG.QueryRow(r.Context(), `
+		INSERT INTO custom_filter_options (filter_key, label, value)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (filter_key, value) DO UPDATE SET label = EXCLUDED.label
+		RETURNING id
+	`, key, strings.TrimSpace(body.Label), strings.TrimSpace(body.Value)).Scan(&id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, models.CustomFilterOption{
+		ID: id, FilterKey: key, Label: body.Label, Value: body.Value,
+	})
+}
+
+/* ==================== LANDINGS (WITH ZIP UPLOAD) ==================== */
+func (s *Server) handleListLandings(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.PG.Query(r.Context(), `SELECT id, name, landing_type, group_name, url, storage_path, size_bytes, updated_at FROM landings ORDER BY created_at DESC`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	out := []models.Landing{}
+	for rows.Next() {
+		var l models.Landing
+		if err := rows.Scan(&l.ID, &l.Name, &l.Type, &l.Group, &l.URL, &l.StoragePath, &l.SizeBytes, &l.UpdatedAt); err == nil {
+			out = append(out, l)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateLanding(w http.ResponseWriter, r *http.Request) {
+	id := uuid.NewString()
+	ct := r.Header.Get("Content-Type")
+
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(64 << 20); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "file too large"})
+			return
+		}
+		name := r.FormValue("name")
+		group := r.FormValue("group")
+		ltype := r.FormValue("type")
+		if ltype == "" {
+			ltype = "Локальный ZIP"
+		}
+		if group == "" {
+			group = "Общие"
+		}
+
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "zip file required"})
+			return
+		}
+		defer file.Close()
+
+		tmpZip := filepath.Join(os.TempDir(), "traxio_lp_"+id+".zip")
+		dst, err := os.Create(tmpZip)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		_, _ = io.Copy(dst, file)
+		_ = dst.Close()
+		defer os.Remove(tmpZip)
+
+		storagePath, sizeBytes, err := s.landings.ExtractZip(id, tmpZip)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+
+		_, err = s.store.PG.Exec(r.Context(), `
+			INSERT INTO landings (id, name, landing_type, group_name, storage_path, size_bytes)
+			VALUES ($1, $2, $3, $4, $5, $6)
+		`, id, name, ltype, group, storagePath, sizeBytes)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		_ = s.engine.ReloadSnapshot(r.Context())
+		writeJSON(w, http.StatusCreated, map[string]any{"id": id, "name": name, "sizeBytes": sizeBytes})
+		return
+	}
+
+	var body struct {
+		Name  string `json:"name"`
+		Type  string `json:"type"`
+		Group string `json:"group"`
+		URL   string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	_, err := s.store.PG.Exec(r.Context(), `
+		INSERT INTO landings (id, name, landing_type, group_name, url)
+		VALUES ($1, $2, $3, $4, $5)
+	`, id, body.Name, body.Type, body.Group, body.URL)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+func (s *Server) handleUpdateLanding(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	ct := r.Header.Get("Content-Type")
+
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(64 << 20); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Файл слишком большой"})
+			return
+		}
+		name := strings.TrimSpace(r.FormValue("name"))
+		group := strings.TrimSpace(r.FormValue("group"))
+		ltype := strings.TrimSpace(r.FormValue("type"))
+		urlVal := strings.TrimSpace(r.FormValue("url"))
+		if name == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Название лендинга обязательно"})
+			return
+		}
+		if group == "" {
+			group = "Общие"
+		}
+		if ltype == "" {
+			ltype = "Локальный ZIP"
+		}
+
+		file, _, err := r.FormFile("file")
+		if err == nil {
+			defer file.Close()
+			tmpZip := filepath.Join(os.TempDir(), "traxio_lp_"+id+".zip")
+			dst, err := os.Create(tmpZip)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			_, _ = io.Copy(dst, file)
+			_ = dst.Close()
+			defer os.Remove(tmpZip)
+
+			storagePath, sizeBytes, err := s.landings.ExtractZip(id, tmpZip)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			_, err = s.store.PG.Exec(r.Context(), `
+				UPDATE landings SET name=$1, landing_type=$2, group_name=$3, url=$4, storage_path=$5, size_bytes=$6, updated_at=now()
+				WHERE id=$7
+			`, name, ltype, group, urlVal, storagePath, sizeBytes, id)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+		} else {
+			_, err = s.store.PG.Exec(r.Context(), `
+				UPDATE landings SET name=$1, landing_type=$2, group_name=$3, url=$4, updated_at=now()
+				WHERE id=$5
+			`, name, ltype, group, urlVal, id)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+		}
+		_ = s.engine.ReloadSnapshot(r.Context())
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+
+	var body struct {
+		Name  string `json:"name"`
+		Type  string `json:"type"`
+		Group string `json:"group"`
+		URL   string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Название лендинга обязательно"})
+		return
+	}
+	if strings.TrimSpace(body.Group) == "" {
+		body.Group = "Общие"
+	}
+	_, err := s.store.PG.Exec(r.Context(), `
+		UPDATE landings SET name=$1, landing_type=$2, group_name=$3, url=$4, updated_at=now()
+		WHERE id=$5
+	`, strings.TrimSpace(body.Name), body.Type, strings.TrimSpace(body.Group), strings.TrimSpace(body.URL), id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteLanding(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	_, _ = s.store.PG.Exec(r.Context(), `DELETE FROM landings WHERE id=$1`, id)
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+/* ==================== OFFERS, NETWORKS, SOURCES, DOMAINS ==================== */
+func (s *Server) handleListOffers(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.PG.Query(r.Context(), `
+		SELECT o.id, o.name, o.network_id, COALESCE(n.name, '—'), o.url, o.country, o.payout, o.daily_cap, o.status
+		FROM offers o LEFT JOIN affiliate_networks n ON n.id = o.network_id
+		ORDER BY o.created_at DESC`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	out := []models.Offer{}
+	for rows.Next() {
+		var o models.Offer
+		if err := rows.Scan(&o.ID, &o.Name, &o.NetworkID, &o.NetworkName, &o.URL, &o.Country, &o.Payout, &o.DailyCap, &o.Status); err == nil {
+			out = append(out, o)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name      string  `json:"name"`
+		NetworkID *string `json:"networkId"`
+		URL       string  `json:"url"`
+		Country   string  `json:"country"`
+		Payout    float64 `json:"payout"`
+		DailyCap  int     `json:"dailyCap"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Название оффера обязательно"})
+		return
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(body.URL)), "http://") &&
+		!strings.HasPrefix(strings.ToLower(strings.TrimSpace(body.URL)), "https://") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "URL оффера должен начинаться с http:// или https://"})
+		return
+	}
+	var id string
+	err := s.store.PG.QueryRow(r.Context(), `
+		INSERT INTO offers (name, network_id, url, country, payout, daily_cap)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id
+	`, body.Name, body.NetworkID, body.URL, body.Country, body.Payout, body.DailyCap).Scan(&id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var body struct {
+		Name      string  `json:"name"`
+		NetworkID *string `json:"networkId"`
+		URL       string  `json:"url"`
+		Country   string  `json:"country"`
+		Payout    float64 `json:"payout"`
+		DailyCap  int     `json:"dailyCap"`
+		Status    string  `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Название оффера обязательно"})
+		return
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(body.URL)), "http://") &&
+		!strings.HasPrefix(strings.ToLower(strings.TrimSpace(body.URL)), "https://") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "URL оффера должен начинаться с http:// или https://"})
+		return
+	}
+	if body.Status == "" {
+		body.Status = "active"
+	}
+	if body.NetworkID != nil && strings.TrimSpace(*body.NetworkID) == "" {
+		body.NetworkID = nil
+	}
+	_, err := s.store.PG.Exec(r.Context(), `
+		UPDATE offers SET name=$1, network_id=$2, url=$3, country=$4, payout=$5, daily_cap=$6, status=$7
+		WHERE id=$8
+	`, strings.TrimSpace(body.Name), body.NetworkID, strings.TrimSpace(body.URL), strings.TrimSpace(body.Country), body.Payout, body.DailyCap, body.Status, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteOffer(w http.ResponseWriter, r *http.Request) {
+	_, _ = s.store.PG.Exec(r.Context(), `DELETE FROM offers WHERE id=$1`, chi.URLParam(r, "id"))
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.PG.Query(r.Context(), `
+		SELECT n.id, n.name, n.postback_template, n.offer_params,
+		       (SELECT count(*) FROM offers o WHERE o.network_id = n.id)
+		FROM affiliate_networks n ORDER BY n.created_at DESC`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	out := []models.AffiliateNetwork{}
+	for rows.Next() {
+		var n models.AffiliateNetwork
+		if err := rows.Scan(&n.ID, &n.Name, &n.PostbackTemplate, &n.OfferParams, &n.OffersCount); err == nil {
+			out = append(out, n)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name        string `json:"name"`
+		Postback    string `json:"postback"`
+		OfferParams string `json:"offerParams"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Название партнёрки обязательно"})
+		return
+	}
+	var id string
+	err := s.store.PG.QueryRow(r.Context(), `
+		INSERT INTO affiliate_networks (name, postback_template, offer_params)
+		VALUES ($1, $2, $3) RETURNING id
+	`, body.Name, body.Postback, body.OfferParams).Scan(&id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+func (s *Server) handleUpdateNetwork(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var body struct {
+		Name        string `json:"name"`
+		Postback    string `json:"postback"`
+		OfferParams string `json:"offerParams"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Название партнёрки обязательно"})
+		return
+	}
+	_, err := s.store.PG.Exec(r.Context(), `
+		UPDATE affiliate_networks SET name=$1, postback_template=$2, offer_params=$3
+		WHERE id=$4
+	`, strings.TrimSpace(body.Name), strings.TrimSpace(body.Postback), strings.TrimSpace(body.OfferParams), id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteNetwork(w http.ResponseWriter, r *http.Request) {
+	_, _ = s.store.PG.Exec(r.Context(), `DELETE FROM affiliate_networks WHERE id=$1`, chi.URLParam(r, "id"))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.PG.Query(r.Context(), `
+		SELECT ts.id, ts.name, ts.postback_url, ts.params_template,
+		       (SELECT count(*) FROM campaigns c WHERE c.source_id = ts.id OR c.source_name = ts.name)
+		FROM traffic_sources ts ORDER BY ts.created_at DESC`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	out := []models.TrafficSource{}
+	for rows.Next() {
+		var ts models.TrafficSource
+		if err := rows.Scan(&ts.ID, &ts.Name, &ts.PostbackURL, &ts.ParamsTemplate, &ts.CampaignsCount); err == nil {
+			out = append(out, ts)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateSource(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name   string `json:"name"`
+		S2S    string `json:"s2s"`
+		Params string `json:"params"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Название источника обязательно"})
+		return
+	}
+	var id string
+	err := s.store.PG.QueryRow(r.Context(), `
+		INSERT INTO traffic_sources (name, postback_url, params_template)
+		VALUES ($1, $2, $3) RETURNING id
+	`, body.Name, body.S2S, body.Params).Scan(&id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+func (s *Server) handleUpdateSource(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var body struct {
+		Name   string `json:"name"`
+		S2S    string `json:"s2s"`
+		Params string `json:"params"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Название источника обязательно"})
+		return
+	}
+	_, err := s.store.PG.Exec(r.Context(), `
+		UPDATE traffic_sources SET name=$1, postback_url=$2, params_template=$3
+		WHERE id=$4
+	`, strings.TrimSpace(body.Name), strings.TrimSpace(body.S2S), strings.TrimSpace(body.Params), id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteSource(w http.ResponseWriter, r *http.Request) {
+	_, _ = s.store.PG.Exec(r.Context(), `DELETE FROM traffic_sources WHERE id=$1`, chi.URLParam(r, "id"))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListDomains(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.PG.Query(r.Context(), `
+		SELECT d.id, d.domain, d.ssl_status, d.created_at,
+		       (SELECT count(*) FROM campaigns c WHERE lower(c.domain_name) = lower(d.domain))
+		FROM domains d ORDER BY d.created_at DESC`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	out := []models.Domain{}
+	for rows.Next() {
+		var d models.Domain
+		if err := rows.Scan(&d.ID, &d.Domain, &d.SSLStatus, &d.CreatedAt, &d.CampaignsCount); err == nil {
+			switch {
+			case strings.Contains(d.SSLStatus, "Не припаркован") || strings.Contains(d.SSLStatus, "Ошибка"):
+				d.Status = "error"
+			case strings.Contains(d.SSLStatus, "Ожидает DNS") || strings.Contains(d.SSLStatus, "SSL не выдан"):
+				d.Status = "warning"
+			default:
+				d.Status = "online"
+			}
+			out = append(out, d)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Domain string `json:"domain"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	dom := strings.ToLower(strings.TrimSpace(body.Domain))
+	if dom == "" || (!strings.Contains(dom, ".") && dom != "localhost") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Укажите корректное доменное имя (например, trk.example.com)"})
+		return
+	}
+	sslStatus, status, _ := s.verifyDomainParking(dom)
+	var id string
+	err := s.store.PG.QueryRow(r.Context(), `
+		INSERT INTO domains (domain, ssl_status) VALUES ($1, $2) RETURNING id
+	`, dom, sslStatus).Scan(&id)
+	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "Этот домен уже припаркован"})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "domain": dom, "ssl": sslStatus, "status": status})
+}
+
+func (s *Server) handleCheckDomain(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var dom string
+	if err := s.store.PG.QueryRow(r.Context(), `SELECT domain FROM domains WHERE id=$1`, id).Scan(&dom); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "domain not found"})
+		return
+	}
+	sslStatus, status, _ := s.verifyDomainParking(dom)
+	_, _ = s.store.PG.Exec(r.Context(), `UPDATE domains SET ssl_status=$1 WHERE id=$2`, sslStatus, id)
+	writeJSON(w, http.StatusOK, map[string]string{"domain": dom, "ssl": sslStatus, "status": status})
+}
+
+func (s *Server) handleDeleteDomain(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	transferTo := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("transferTo")))
+
+	var dom string
+	if err := s.store.PG.QueryRow(r.Context(), `SELECT domain FROM domains WHERE id=$1`, id).Scan(&dom); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "domain not found"})
+		return
+	}
+
+	var campCount int
+	_ = s.store.PG.QueryRow(r.Context(), `SELECT count(*) FROM campaigns WHERE lower(domain_name) = lower($1)`, dom).Scan(&campCount)
+
+	if campCount > 0 {
+		if transferTo == "" {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error":     "К домену привязаны кампании. Выберите домен для переноса.",
+				"campaigns": campCount,
+			})
+			return
+		}
+		if _, err := s.store.PG.Exec(r.Context(), `UPDATE campaigns SET domain_name=$1, updated_at=now() WHERE lower(domain_name)=lower($2)`, transferTo, dom); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+
+	_, _ = s.store.PG.Exec(r.Context(), `DELETE FROM domains WHERE id=$1`, id)
+	_ = s.engine.ReloadSnapshot(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "transferred": campCount})
+}
+
+/* ==================== PREFERENCES & SYSTEM SETTINGS ==================== */
+func (s *Server) handleGetPreference(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	var raw []byte
+	err := s.store.PG.QueryRow(r.Context(), `SELECT pref_value FROM ui_preferences WHERE pref_key=$1`, key).Scan(&raw)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
+}
+
+func (s *Server) handleSavePreference(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad body"})
+		return
+	}
+	_, err = s.store.PG.Exec(r.Context(), `
+		INSERT INTO ui_preferences (pref_key, pref_value, updated_at)
+		VALUES ($1, $2::jsonb, now())
+		ON CONFLICT (pref_key) DO UPDATE SET pref_value = EXCLUDED.pref_value, updated_at = now()
+	`, key, string(raw))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.PG.Query(r.Context(), `SELECT setting_key, setting_value FROM system_settings`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err == nil {
+			out[k] = v
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
+	var body map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	for k, v := range body {
+		_, _ = s.store.PG.Exec(r.Context(), `
+			INSERT INTO system_settings (setting_key, setting_value, updated_at)
+			VALUES ($1, $2, now())
+			ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = now()
+		`, k, v)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

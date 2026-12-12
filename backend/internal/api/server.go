@@ -1,0 +1,528 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
+
+	"traxio/internal/analytics"
+	"traxio/internal/config"
+	"traxio/internal/db"
+	"traxio/internal/engine"
+	"traxio/internal/landings"
+	"traxio/internal/postback"
+)
+
+type Server struct {
+	cfg         *config.Config
+	store       *db.Store
+	engine      *engine.Engine
+	landings    *landings.Manager
+	postback    *postback.Service
+	analytics   *analytics.Service
+	router      chi.Router
+	instanceID  string
+	updateCache UpdateCache
+}
+
+func NewServer(
+	cfg *config.Config,
+	store *db.Store,
+	eng *engine.Engine,
+	lpMgr *landings.Manager,
+	pbSvc *postback.Service,
+	anSvc *analytics.Service,
+) *Server {
+	s := &Server{
+		cfg:        cfg,
+		store:      store,
+		engine:     eng,
+		landings:   lpMgr,
+		postback:   pbSvc,
+		analytics:  anSvc,
+		instanceID: uuid.NewString(),
+	}
+	s.setupRoutes()
+	return s
+}
+
+func (s *Server) Handler() http.Handler {
+	return s.router
+}
+
+func (s *Server) setupRoutes() {
+	r := chi.NewRouter()
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.RealIP)
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   []string{"*"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+
+	// Health & Caddy On-Demand TLS verification
+	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "traxio"})
+	})
+	r.Get("/internal/caddy/ask", s.handleCaddyAsk)
+
+	// Incoming S2S Postback, LP click, Honeypot (#6), JS Fingerprint (#2), Public Shortener (#28)
+	r.Get("/postback", s.postback.HandleIncoming)
+	r.Post("/postback", s.postback.HandleIncoming)
+	r.Get("/lp-click", s.handleLPClick)
+	r.Get("/hp/{clickId}", s.handleHoneypot)
+	r.Get("/api/fp", s.handleJSFingerprint)
+	r.Get("/api/public/admin-check", s.handlePublicAdminCheck)
+	r.Post("/api/public/shorten", s.handlePublicShorten)
+	r.Get("/api/public/domain-verify", s.handlePublicDomainVerify)
+	r.Handle("/lp-assets/*", s.landings.AssetHandler())
+
+	// Click Engine endpoints (alias / token / PHP client API)
+	r.Get("/t/{alias}", s.handleTrackClick)
+	r.Get("/click/{alias}", s.handleTrackClick)
+	r.Get("/api/click", s.handleClientAPIClick)
+
+	// Public Auth
+	r.Post("/api/auth/login", s.handleLogin)
+
+	// Protected Admin API
+	r.Route("/api", func(api chi.Router) {
+		api.Use(s.authMiddleware)
+
+		api.Get("/auth/me", s.handleMe)
+		api.Put("/auth/credentials", s.handleUpdateCredentials)
+		api.Get("/auth/2fa", s.handle2FAStatus)
+		api.Post("/auth/2fa/setup", s.handle2FASetup)
+		api.Post("/auth/2fa/enable", s.handle2FAEnable)
+		api.Post("/auth/2fa/disable", s.handle2FADisable)
+		api.Get("/audit", s.handleListAuditLogs)
+
+		// Dashboard, Reports, Logs, Postbacks, Costs, BotDB
+		api.Get("/dashboard", s.handleDashboard)
+		api.Post("/reports/query", s.handleReportQuery)
+		api.Get("/logs", s.handleLogs)
+		api.Get("/logs/stream", s.handleLogsSSE)
+		api.Get("/postbacks", s.handleListPostbackLogs)
+		api.Post("/costs/update", s.handleUpdateCosts)
+		api.Get("/botdb/status", s.handleBotDBStatus)
+		api.Post("/botdb/refresh", s.handleBotDBRefresh)
+
+		// Campaigns & Streams
+		api.Get("/campaigns", s.handleListCampaigns)
+		api.Post("/campaigns", s.handleCreateCampaign)
+		api.Put("/campaigns/{id}", s.handleUpdateCampaign)
+		api.Delete("/campaigns/{id}", s.handleDeleteCampaign)
+		api.Post("/campaigns/{id}/simulate", s.handleSimulateClick)
+		api.Post("/campaigns/{id}/streams/reorder", s.handleReorderStreams)
+
+		api.Post("/campaigns/{id}/streams", s.handleCreateStream)
+		api.Put("/streams/{id}", s.handleUpdateStream)
+		api.Delete("/streams/{id}", s.handleDeleteStream)
+		api.Post("/streams/{id}/clone", s.handleCloneStream)
+
+		// Dictionaries (Custom Filter Options)
+		api.Get("/dictionaries", s.handleListCustomDictionaries)
+		api.Post("/dictionaries/{key}", s.handleAddCustomDictionaryOption)
+
+		// Landings (including ZIP upload)
+		api.Get("/landings", s.handleListLandings)
+		api.Post("/landings", s.handleCreateLanding)
+		api.Put("/landings/{id}", s.handleUpdateLanding)
+		api.Delete("/landings/{id}", s.handleDeleteLanding)
+
+		// Offers, Networks, Sources, Domains
+		api.Get("/offers", s.handleListOffers)
+		api.Post("/offers", s.handleCreateOffer)
+		api.Put("/offers/{id}", s.handleUpdateOffer)
+		api.Delete("/offers/{id}", s.handleDeleteOffer)
+
+		api.Get("/networks", s.handleListNetworks)
+		api.Post("/networks", s.handleCreateNetwork)
+		api.Put("/networks/{id}", s.handleUpdateNetwork)
+		api.Delete("/networks/{id}", s.handleDeleteNetwork)
+
+		api.Get("/sources", s.handleListSources)
+		api.Post("/sources", s.handleCreateSource)
+		api.Put("/sources/{id}", s.handleUpdateSource)
+		api.Delete("/sources/{id}", s.handleDeleteSource)
+
+		api.Get("/domains", s.handleListDomains)
+		api.Post("/domains", s.handleCreateDomain)
+		api.Post("/domains/{id}/check", s.handleCheckDomain)
+		api.Post("/domains/{id}/issue-ssl", s.handleIssueDomainSSL)
+		api.Delete("/domains/{id}", s.handleDeleteDomain)
+
+		// UI Preferences, System Settings & Updates
+		api.Get("/preferences/{key}", s.handleGetPreference)
+		api.Put("/preferences/{key}", s.handleSavePreference)
+		api.Get("/settings", s.handleGetSettings)
+		api.Put("/settings", s.handleSaveSettings)
+		api.Get("/updates/status", s.handleGetUpdateStatus)
+		api.Post("/updates/check", s.handleCheckUpdatesNow)
+		api.Put("/updates/config", s.handleSaveUpdateConfig)
+		api.Post("/updates/apply", s.handleApplyUpdate)
+	})
+
+	// Fallback for parked tracking domains hitting root "/" or "/<alias>"
+	r.Get("/{alias}", s.handleTrackClick)
+	r.Get("/", s.handleTrackClick)
+
+	s.router = r
+}
+
+func (s *Server) handleCaddyAsk(w http.ResponseWriter, r *http.Request) {
+	domain := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("domain")))
+	if domain == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	var exists bool
+	_ = s.store.PG.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM domains WHERE lower(domain) = $1)`, domain).Scan(&exists)
+	if exists {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	w.WriteHeader(http.StatusForbidden)
+}
+
+func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
+	alias := chi.URLParam(r, "alias")
+	token := r.URL.Query().Get("token")
+	camp, snap := s.engine.ResolveCampaign(alias, token, r.Host)
+	if camp == nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
+
+	// Execute routing result
+	if res.Landing != nil && (res.SchemaType == "landings_offers" || res.ActionType == "local_whitepage") {
+		if err := s.landings.ServeLocalLanding(w, res.Landing, res.Click, res.RedirectURL); err == nil {
+			return
+		}
+	}
+
+	if res.RedirectURL != "" {
+		if res.ActionType == "meta_redirect" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprintf(w, `<!doctype html><html><head><meta http-equiv="refresh" content="0;url=%s"></head><body></body></html>`, res.RedirectURL)
+			return
+		}
+		http.Redirect(w, r, res.RedirectURL, http.StatusFound)
+		return
+	}
+
+	if res.ActionType == "show_404" {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *Server) handleClientAPIClick(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	camp, snap := s.engine.ResolveCampaign("", token, r.Host)
+	if camp == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "campaign not found"})
+		return
+	}
+	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"subid":       res.Click.ClickID,
+		"verdict":     res.Click.Verdict,
+		"action":      res.ActionType,
+		"redirectUrl": res.RedirectURL,
+		"landingId":   res.Click.LandingID,
+	})
+}
+
+func (s *Server) handleLPClick(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	subid := q.Get("subid")
+	cid := q.Get("cid")
+	lid := q.Get("lid")
+	oid := q.Get("oid")
+	target := q.Get("to")
+
+	if subid != "" {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = s.store.CH.Exec(ctx, `
+				INSERT INTO traxio.lp_clicks (click_id, ts, campaign_id, landing_id, offer_id)
+				VALUES (?, ?, ?, ?, ?)
+			`, subid, time.Now().UTC(), cid, lid, oid)
+		}()
+	}
+
+	if target == "" {
+		http.NotFound(w, r)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	ip := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		ip = host
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		ip = strings.TrimSpace(strings.Split(xff, ",")[0])
+	}
+
+	// Brute-force protection (5 failed attempts / 5 min per IP)
+	rateKey := "traxio:login_fail:" + ip
+	if s.store.Redis != nil {
+		if fails, err := s.store.Redis.Get(r.Context(), rateKey).Int(); err == nil && fails >= 5 {
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{
+				"error": "Слишком много неудачных попыток входа. Повторите через 5 минут.",
+			})
+			return
+		}
+	}
+
+	var body struct {
+		Login    string `json:"login"`
+		Password string `json:"password"`
+		TotpCode string `json:"totpCode"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+
+	var id, hash, role, totpSecret string
+	var totpEnabled bool
+	err := s.store.PG.QueryRow(r.Context(), `SELECT id, password_hash, role, totp_secret, totp_enabled FROM users WHERE login = $1`, body.Login).Scan(&id, &hash, &role, &totpSecret, &totpEnabled)
+	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)) != nil {
+		if s.store.Redis != nil {
+			pipe := s.store.Redis.Pipeline()
+			pipe.Incr(r.Context(), rateKey)
+			pipe.Expire(r.Context(), rateKey, 5*time.Minute)
+			_, _ = pipe.Exec(r.Context())
+		}
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Неверный логин или пароль"})
+		return
+	}
+
+	if totpEnabled {
+		if strings.TrimSpace(body.TotpCode) == "" {
+			writeJSON(w, http.StatusAccepted, map[string]any{"requires2fa": true})
+			return
+		}
+		if !verifyTOTP(totpSecret, body.TotpCode) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Неверный код 2FA"})
+			return
+		}
+	}
+
+	if s.store.Redis != nil {
+		_ = s.store.Redis.Del(r.Context(), rateKey).Err()
+	}
+	s.recordAudit(r.Context(), r, "login", "auth", "Успешный вход ("+body.Login+")")
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub":   id,
+		"login": body.Login,
+		"role":  role,
+		"exp":   time.Now().Add(7 * 24 * time.Hour).Unix(),
+	})
+	signed, err := token.SignedString([]byte(s.cfg.JWTSecret))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "token error"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"token": signed,
+		"user":  map[string]string{"id": id, "login": body.Login, "role": role},
+	})
+}
+
+func (s *Server) handleUpdateCredentials(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewLogin        string `json:"newLogin"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if len(strings.TrimSpace(body.NewLogin)) < 3 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Логин должен быть не короче 3 символов"})
+		return
+	}
+	if len(body.NewPassword) < 6 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Новый пароль должен быть не короче 6 символов"})
+		return
+	}
+
+	var id, hash string
+	err := s.store.PG.QueryRow(r.Context(), `SELECT id, password_hash FROM users WHERE role = 'admin' LIMIT 1`).Scan(&id, &hash)
+	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.CurrentPassword)) != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Текущий пароль указан неверно"})
+		return
+	}
+
+	newHash, err := bcrypt.GenerateFromPassword([]byte(body.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "hash error"})
+		return
+	}
+	_, err = s.store.PG.Exec(r.Context(), `UPDATE users SET login = $1, password_hash = $2 WHERE id = $3`, strings.TrimSpace(body.NewLogin), string(newHash), id)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "login": strings.TrimSpace(body.NewLogin)})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Optional Admin IP Whitelist check
+		var whitelist string
+		_ = s.store.PG.QueryRow(r.Context(), `SELECT setting_value FROM system_settings WHERE setting_key='admin_ip_whitelist'`).Scan(&whitelist)
+		if strings.TrimSpace(whitelist) != "" {
+			clientIP := r.RemoteAddr
+			if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+				clientIP = host
+			}
+			if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+				clientIP = strings.TrimSpace(strings.Split(xff, ",")[0])
+			}
+			allowed := clientIP == "127.0.0.1" || clientIP == "::1"
+			for _, item := range strings.Split(whitelist, ",") {
+				if strings.TrimSpace(item) == clientIP {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "Доступ к админке запрещён для IP " + clientIP})
+				return
+			}
+		}
+
+		auth := r.Header.Get("Authorization")
+		tokenStr := strings.TrimPrefix(auth, "Bearer ")
+		if tokenStr == "" || tokenStr == auth {
+			tokenStr = r.URL.Query().Get("token")
+		}
+		if tokenStr == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		parsed, err := jwt.Parse(tokenStr, func(t *jwt.Token) (any, error) {
+			return []byte(s.cfg.JWTSecret), nil
+		})
+		if err != nil || !parsed.Valid {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid token"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var entities []string
+	if raw := strings.TrimSpace(q.Get("entities")); raw != "" {
+		entities = strings.Split(raw, ",")
+	}
+	tzOffset, _ := strconv.Atoi(q.Get("tzOffset"))
+	resp, err := s.analytics.GetDashboard(r.Context(), q.Get("campaignId"), q.Get("from"), q.Get("to"), tzOffset, entities)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleReportQuery(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		G1       string `json:"g1"`
+		G2       string `json:"g2"`
+		G3       string `json:"g3"`
+		From     string `json:"from"`
+		To       string `json:"to"`
+		TzOffset int    `json:"tzOffset"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	rows, ms, err := s.analytics.QueryReport(r.Context(), body.G1, body.G2, body.G3, body.From, body.To, body.TzOffset)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "queryMs": ms})
+}
+
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	logs, err := s.analytics.GetRecentLogs(r.Context(), q.Get("campaignId"), q.Get("verdict"), q.Get("search"), 100)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, logs)
+}
+
+func (s *Server) handleLogsSSE(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch := s.engine.SubscribeLogs()
+	defer s.engine.UnsubscribeLogs(ch)
+
+	keepalive := time.NewTicker(20 * time.Second)
+	defer keepalive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev := <-ch:
+			data, _ := json.Marshal(ev)
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
+		case <-keepalive.C:
+			fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}

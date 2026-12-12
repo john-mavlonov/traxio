@@ -1,0 +1,778 @@
+import { useMemo, useRef, useState } from 'react'
+import {
+  Settings,
+  GitBranch,
+  Filter,
+  Search,
+  Plus,
+  X,
+  Bug,
+  Shield,
+  Flag,
+  Smartphone,
+  Tag,
+  Globe,
+  Clock,
+  Sliders,
+  ChevronDown,
+  Trash2,
+} from 'lucide-react'
+import type {
+  Campaign,
+  FilterCatalogItem,
+  FilterCategory,
+  Stream,
+  StreamFilter,
+  StreamSchemaType,
+  StreamType,
+} from '../types/traxio'
+import { FILTER_CATALOG } from '../data/mockData'
+import { CustomSelect, MultiSelect, type SelectOption } from '../components/ui/CustomSelect'
+
+interface StreamEditorPageProps {
+  campaign: Campaign
+  stream: Stream
+  dictionaries: Record<string, SelectOption[]>
+  availableLandings: { id: string; name: string }[]
+  availableOffers: { id: string; name: string }[]
+  onAddDictionaryOption: (filterKey: string, option: SelectOption) => void
+  onCancel: () => void
+  onSave: (updated: Stream) => void
+}
+
+type EditorTab = 'general' | 'schema' | 'filters'
+
+function getFilterIcon(key: string) {
+  switch (key) {
+    case 'bot':
+      return Bug
+    case 'proxy':
+    case 'ip':
+    case 'isp':
+      return Shield
+    case 'country':
+    case 'region':
+    case 'city':
+      return Flag
+    case 'device_type':
+    case 'device_model':
+    case 'os':
+    case 'browser':
+    case 'user_agent':
+      return Smartphone
+    case 'language':
+    case 'connection_type':
+      return Globe
+    case 'schedule':
+    case 'limit':
+    case 'uniqueness':
+      return Clock
+    case 'sub_id_1':
+    case 'sub_id_2':
+    case 'parameter':
+    case 'referrer':
+    case 'empty_referrer':
+      return Tag
+    default:
+      return Sliders
+  }
+}
+
+const ACTION_OPTIONS: SelectOption[] = [
+  { value: 'local_whitepage', label: 'Показать локальный White Page (без редиректа)' },
+  { value: 'show_404', label: 'Показать ошибку 404 Not Found' },
+  { value: 'show_html', label: 'Показать произвольный HTML' },
+  { value: 'nothing', label: 'Ничего не делать (пустая страница)' },
+]
+
+const UNIQUENESS_OPTIONS: SelectOption[] = [
+  { value: 'campaign', label: 'По кампании (24 часа)' },
+  { value: 'stream', label: 'По потоку (24 часа)' },
+  { value: 'global', label: 'Глобально по всем кампаниям' },
+]
+
+const BOOLEAN_ONLY_FILTERS = new Set(['bot', 'proxy', 'spy_tools', 'empty_referrer'])
+
+export function StreamEditorPage({
+  campaign,
+  stream,
+  dictionaries,
+  availableLandings,
+  availableOffers,
+  onAddDictionaryOption,
+  onCancel,
+  onSave,
+}: StreamEditorPageProps) {
+  const [draft, setDraft] = useState<Stream>(() => structuredClone(stream))
+  const [activeTab, setActiveTab] = useState<EditorTab>('filters')
+  const [filterSearch, setFilterSearch] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  const groupedCatalog = useMemo(() => {
+    const q = filterSearch.trim().toLowerCase()
+    const filtered = FILTER_CATALOG.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.key.toLowerCase().includes(q),
+    )
+    const groups: Partial<Record<FilterCategory, FilterCatalogItem[]>> = {}
+    for (const item of filtered) {
+      if (!groups[item.category]) groups[item.category] = []
+      groups[item.category]!.push(item)
+    }
+    return groups
+  }, [filterSearch])
+
+  const handleAddFilter = (item: FilterCatalogItem) => {
+    const newFilter: StreamFilter = {
+      id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      key: item.key,
+      label: item.label,
+      mode: item.defaultMode ?? 'accept',
+      value: item.defaultValue ?? '',
+      tags: item.defaultTags ? [...item.defaultTags] : [],
+    }
+    setDraft((prev) => ({ ...prev, filters: [...prev.filters, newFilter] }))
+    setFilterSearch('')
+    setPickerOpen(false)
+  }
+
+  const updateFilter = (id: string, patch: Partial<StreamFilter>) => {
+    setDraft((prev) => ({
+      ...prev,
+      filters: prev.filters.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+    }))
+  }
+
+  const removeFilter = (id: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      filters: prev.filters.filter((f) => f.id !== id),
+    }))
+  }
+
+  const typeBadge =
+    draft.type === 'forced'
+      ? { label: 'Перехват', cls: 'bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/30' }
+      : draft.type === 'regular'
+        ? { label: 'Обычный', cls: 'bg-[#3B82F6]/15 text-[#60A5FA] border-[#3B82F6]/25' }
+        : { label: 'Замыкающий', cls: 'bg-slate-700/40 text-slate-300 border-slate-600/40' }
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* Sub-header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-[14px] sm:text-[15px]">
+          <button
+            onClick={onCancel}
+            className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+          >
+            Кампании
+          </button>
+          <span className="text-slate-600">/</span>
+          <button
+            onClick={onCancel}
+            className="text-slate-300 hover:text-white transition-colors cursor-pointer"
+          >
+            {campaign.name}
+          </button>
+          <span className="text-slate-600">/</span>
+          <span className="font-semibold text-white">{draft.name || `Поток #${draft.position}`}</span>
+          <span
+            className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${typeBadge.cls}`}
+          >
+            {typeBadge.label}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <button
+            onClick={onCancel}
+            className="flex-1 sm:flex-none h-9 px-4 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#2C3752] text-[13px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+          >
+            Отмена
+          </button>
+          <button
+            onClick={() => onSave(draft)}
+            className="flex-1 sm:flex-none h-9 px-5 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-white text-[13px] font-medium shadow-[0_0_16px_rgba(59,130,246,0.3)] transition-colors cursor-pointer"
+          >
+            Сохранить
+          </button>
+        </div>
+      </div>
+
+      {/* Main Full-Width Card */}
+      <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-visible">
+        {/* Horizontal Tabs */}
+        <div className="flex items-center gap-1 px-3 sm:px-5 pt-2 border-b border-[#1E2638] overflow-x-auto">
+          {[
+            { id: 'general' as EditorTab, label: 'Основные', icon: Settings },
+            { id: 'schema' as EditorTab, label: 'Схема', icon: GitBranch },
+            { id: 'filters' as EditorTab, label: `Фильтры (${draft.filters.length})`, icon: Filter },
+          ].map((tab) => {
+            const Icon = tab.icon
+            const active = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative flex items-center gap-2 px-3.5 sm:px-4 py-3 text-[13px] sm:text-[13.5px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Icon className={`w-4 h-4 ${active ? 'text-[#3B82F6]' : 'text-slate-500'}`} />
+                <span>{tab.label}</span>
+                {tab.id === 'filters' && draft.filters.length > 0 && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#3B82F6]" />
+                )}
+                {active && (
+                  <span className="absolute bottom-0 left-2 right-2 h-[2px] rounded-t-full bg-[#3B82F6]" />
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* TAB 1: GENERAL */}
+        {activeTab === 'general' && (
+          <div className="p-4 sm:p-6 max-w-3xl space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[12.5px] font-medium text-slate-300">Название потока</label>
+                <input
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] text-[13.5px] text-white focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[12.5px] font-medium text-slate-300">Тип потока</label>
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-[#0D121D] border border-[#1E2638]">
+                  {(
+                    [
+                      { id: 'forced', label: 'Перехват' },
+                      { id: 'regular', label: 'Обычный' },
+                      { id: 'default', label: 'Замыкающий' },
+                    ] as { id: StreamType; label: string }[]
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setDraft({ ...draft, type: t.id })}
+                      className={`h-8 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
+                        draft.type === t.id
+                          ? 'bg-[#3B82F6] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[12.5px] font-medium text-slate-300">Вес потока (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={draft.weight}
+                  onChange={(e) => setDraft({ ...draft, weight: Number(e.target.value) })}
+                  className="w-full h-10 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[13.5px] text-white focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[12.5px] font-medium text-slate-300">Состояние</label>
+                <div className="flex items-center justify-between h-10 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638]">
+                  <span className="text-[13px] text-slate-300">
+                    {draft.active ? 'Поток активен' : 'Поток отключён'}
+                  </span>
+                  <button
+                    onClick={() => setDraft({ ...draft, active: !draft.active })}
+                    className={`relative inline-flex h-5.5 w-10 items-center rounded-full transition-colors cursor-pointer ${
+                      draft.active ? 'bg-[#10B981]' : 'bg-[#1E2638]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        draft.active ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[12.5px] font-medium text-slate-300">Комментарий</label>
+              <textarea
+                rows={3}
+                value={draft.comment ?? ''}
+                onChange={(e) => setDraft({ ...draft, comment: e.target.value })}
+                placeholder="Заметки по потоку или клоакингу..."
+                className="w-full p-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] text-[13px] text-white placeholder-slate-500 focus:outline-none resize-none"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: SCHEMA */}
+        {activeTab === 'schema' && (
+          <div className="p-4 sm:p-6 space-y-6">
+            <div className="space-y-2">
+              <label className="text-[12.5px] font-medium text-slate-300">Тип схемы потока</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-2xl">
+                {(
+                  [
+                    { id: 'landings_offers', title: 'Лендинги и офферы', desc: 'Сплит-тест с весами в %' },
+                    { id: 'redirect', title: 'Прямой URL', desc: '302 / Meta / JS / CURL' },
+                    { id: 'action', title: 'Действие / Клоака', desc: 'Локальный White, 404, HTML' },
+                  ] as { id: StreamSchemaType; title: string; desc: string }[]
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => setDraft({ ...draft, schemaType: item.id })}
+                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      draft.schemaType === item.id
+                        ? 'bg-[#3B82F6]/10 border-[#3B82F6] text-white'
+                        : 'bg-[#0D121D] border-[#1E2638] text-slate-300 hover:border-[#2C3752]'
+                    }`}
+                  >
+                    <div className="text-[13.5px] font-semibold">{item.title}</div>
+                    <div className="text-[11.5px] text-slate-400 mt-0.5">{item.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {draft.schemaType === 'landings_offers' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-[#0D121D] border border-[#1E2638] rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13.5px] font-semibold text-white">Лендинги</span>
+                    <button
+                      disabled={availableLandings.length === 0}
+                      onClick={() => {
+                        const next = availableLandings[draft.landings.length % availableLandings.length]
+                        if (!next) return
+                        setDraft({
+                          ...draft,
+                          landings: [
+                            ...draft.landings,
+                            { id: `sl-${Date.now()}`, landingId: next.id, name: next.name, weight: 50 },
+                          ],
+                        })
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161C2C] hover:bg-[#1E2638] disabled:opacity-40 text-[12px] text-[#60A5FA] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Добавить
+                    </button>
+                  </div>
+                  {draft.landings.length === 0 ? (
+                    <div className="text-[12.5px] text-slate-500 py-4 text-center">
+                      Без лендинга (прямой переход на оффер)
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {draft.landings.map((lp) => (
+                        <div
+                          key={lp.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#111622] border border-[#1E2638]"
+                        >
+                          <span className="text-[13px] text-slate-200 truncate">{lp.name}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <input
+                              type="number"
+                              value={lp.weight}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  landings: draft.landings.map((x) =>
+                                    x.id === lp.id ? { ...x, weight: Number(e.target.value) } : x,
+                                  ),
+                                })
+                              }
+                              className="w-16 h-7 px-2 rounded bg-[#0A0D14] border border-[#1E2638] font-mono text-[12px] text-right text-white"
+                            />
+                            <span className="text-[12px] text-slate-500">%</span>
+                            <button
+                              onClick={() =>
+                                setDraft({
+                                  ...draft,
+                                  landings: draft.landings.filter((x) => x.id !== lp.id),
+                                })
+                              }
+                              className="p-1 text-slate-500 hover:text-[#F43F5E] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-[#0D121D] border border-[#1E2638] rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13.5px] font-semibold text-white">Офферы</span>
+                    <button
+                      disabled={availableOffers.length === 0}
+                      onClick={() => {
+                        const next = availableOffers[draft.offers.length % availableOffers.length]
+                        if (!next) return
+                        setDraft({
+                          ...draft,
+                          offers: [
+                            ...draft.offers,
+                            { id: `so-${Date.now()}`, offerId: next.id, name: next.name, weight: 50 },
+                          ],
+                        })
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161C2C] hover:bg-[#1E2638] disabled:opacity-40 text-[12px] text-[#60A5FA] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Добавить
+                    </button>
+                  </div>
+                  {draft.offers.length === 0 ? (
+                    <div className="text-[12.5px] text-slate-500 py-4 text-center">
+                      Добавьте один или несколько офферов для сплита
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {draft.offers.map((of) => (
+                        <div
+                          key={of.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#111622] border border-[#1E2638]"
+                        >
+                          <span className="text-[13px] text-slate-200 truncate">{of.name}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <input
+                              type="number"
+                              value={of.weight}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  offers: draft.offers.map((x) =>
+                                    x.id === of.id ? { ...x, weight: Number(e.target.value) } : x,
+                                  ),
+                                })
+                              }
+                              className="w-16 h-7 px-2 rounded bg-[#0A0D14] border border-[#1E2638] font-mono text-[12px] text-right text-white"
+                            />
+                            <span className="text-[12px] text-slate-500">%</span>
+                            <button
+                              onClick={() =>
+                                setDraft({
+                                  ...draft,
+                                  offers: draft.offers.filter((x) => x.id !== of.id),
+                                })
+                              }
+                              className="p-1 text-slate-500 hover:text-[#F43F5E] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {draft.schemaType === 'redirect' && (
+              <div className="max-w-2xl space-y-3">
+                <label className="text-[12.5px] font-medium text-slate-300">URL назначения</label>
+                <input
+                  value={draft.redirectUrl ?? ''}
+                  onChange={(e) => setDraft({ ...draft, redirectUrl: e.target.value })}
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  placeholder="https://offer-link.com/?subid={subid}&country={country}"
+                  className="w-full h-10 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[13px] text-white focus:outline-none"
+                />
+                <p className="text-[11.5px] text-slate-500">
+                  Доступные макросы: {'{subid}'}, {'{country}'}, {'{sub_id_1}'}, {'{keyword}'}, {'{campaign_id}'}
+                </p>
+              </div>
+            )}
+
+            {draft.schemaType === 'action' && (
+              <div className="max-w-xl space-y-2">
+                <label className="text-[12.5px] font-medium text-slate-300">Выберите действие</label>
+                <CustomSelect
+                  value={draft.actionType}
+                  options={ACTION_OPTIONS}
+                  onChange={(val) =>
+                    setDraft({ ...draft, actionType: val as Stream['actionType'] })
+                  }
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: FILTERS (Dynamic Keitaro builder with searchable lists, Unknown, and Custom Save) */}
+        {activeTab === 'filters' && (
+          <div className="p-4 sm:p-6 space-y-4">
+            {/* Filters Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="text-[13px] text-slate-400">Связка:</span>
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0A0D14] border border-[#1E2638]">
+                  <button
+                    onClick={() => setDraft({ ...draft, filterRelation: 'AND' })}
+                    className={`px-3 py-1.5 rounded-md text-[12.5px] font-medium transition-colors cursor-pointer ${
+                      draft.filterRelation === 'AND'
+                        ? 'bg-[#3B82F6] text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    И (все)
+                  </button>
+                  <button
+                    onClick={() => setDraft({ ...draft, filterRelation: 'OR' })}
+                    className={`px-3 py-1.5 rounded-md text-[12.5px] font-medium transition-colors cursor-pointer ${
+                      draft.filterRelation === 'OR'
+                        ? 'bg-[#3B82F6] text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    ИЛИ (любой)
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative flex items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:flex-none">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    value={filterSearch}
+                    onFocus={() => setPickerOpen(true)}
+                    onChange={(e) => {
+                      setFilterSearch(e.target.value)
+                      setPickerOpen(true)
+                    }}
+                    placeholder="Выбрать фильтр..."
+                    className="w-full sm:w-64 h-9 pl-8 pr-8 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] text-[13px] text-white placeholder-slate-500 focus:outline-none"
+                  />
+                  <ChevronDown
+                    onClick={() => setPickerOpen((v) => !v)}
+                    className="w-4 h-4 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                  />
+
+                  {pickerOpen && (
+                    <div className="absolute left-0 right-0 sm:left-auto sm:right-0 mt-1.5 sm:w-[360px] max-h-[340px] overflow-y-auto bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl z-40 p-2 space-y-2">
+                      {Object.keys(groupedCatalog).length === 0 ? (
+                        <div className="px-3 py-4 text-center text-[12.5px] text-slate-500">
+                          Фильтр не найден
+                        </div>
+                      ) : (
+                        (Object.entries(groupedCatalog) as [FilterCategory, FilterCatalogItem[]][]).map(
+                          ([category, items]) => (
+                            <div key={category}>
+                              <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+                                {category}
+                              </div>
+                              <div className="space-y-0.5">
+                                {items.map((item) => {
+                                  const Icon = getFilterIcon(item.key)
+                                  return (
+                                    <button
+                                      key={item.key}
+                                      onClick={() => handleAddFilter(item)}
+                                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#1A2234] text-left transition-colors cursor-pointer"
+                                    >
+                                      <span className="flex items-center gap-2 text-[13px] text-slate-200">
+                                        <Icon className="w-3.5 h-3.5 text-[#3B82F6]" />
+                                        <span>{item.label}</span>
+                                      </span>
+                                      <Plus className="w-3.5 h-3.5 text-slate-500" />
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                          ),
+                        )
+                      )}
+                      <div className="pt-1 border-t border-[#1E2638] flex justify-end">
+                        <button
+                          onClick={() => setPickerOpen(false)}
+                          className="px-2.5 py-1 text-[11.5px] text-slate-400 hover:text-white cursor-pointer"
+                        >
+                          Закрыть
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  onClick={() => {
+                    setPickerOpen((v) => !v)
+                    searchInputRef.current?.focus()
+                  }}
+                  className="flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#3B82F6]/12 border border-[#3B82F6]/50 hover:bg-[#3B82F6]/20 text-[#60A5FA] text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span className="hidden sm:inline">Добавить фильтр</span>
+                  <span className="sm:hidden">Фильтр</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Filter Rows */}
+            <div className="space-y-2.5">
+              {draft.filters.length === 0 ? (
+                <div className="py-10 text-center bg-[#0D121D] border border-[#1E2638] rounded-xl text-[13px] text-slate-400 px-4">
+                  Фильтры не добавлены — поток принимает весь трафик. Нажмите{' '}
+                  <button
+                    onClick={() => {
+                      setPickerOpen(true)
+                      searchInputRef.current?.focus()
+                    }}
+                    className="text-[#60A5FA] hover:underline cursor-pointer"
+                  >
+                    + Добавить фильтр
+                  </button>
+                  , чтобы настроить условия.
+                </div>
+              ) : (
+                draft.filters.map((filter) => {
+                  const catalogItem = FILTER_CATALOG.find((c) => c.key === filter.key)
+                  const Icon = getFilterIcon(filter.key)
+                  const dictOptions = dictionaries[filter.key]
+                  const isListFilter = Boolean(dictOptions && catalogItem?.kind === 'tags')
+
+                  return (
+                    <div
+                      key={filter.id}
+                      className="flex flex-col md:flex-row md:items-center gap-3 px-3.5 sm:px-4 py-3 rounded-xl bg-[#0D121D] border border-[#1E2638] hover:border-[#2C3752] transition-colors"
+                    >
+                      {/* Top mobile row: Label + Mode + Delete */}
+                      <div className="flex items-center justify-between md:contents gap-2">
+                        <div className="flex items-center gap-2.5 md:w-44 shrink-0 min-w-0">
+                          <Icon className="w-4 h-4 text-slate-400 shrink-0" />
+                          <span className="text-[13.5px] font-medium text-slate-100 truncate">
+                            {filter.label}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0A0D14] border border-[#1E2638]">
+                            <button
+                              onClick={() => updateFilter(filter.id, { mode: 'accept' })}
+                              className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
+                                filter.mode === 'accept'
+                                  ? 'bg-[#10B981] text-[#052E16]'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Да
+                            </button>
+                            <button
+                              onClick={() => updateFilter(filter.id, { mode: 'reject' })}
+                              className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
+                                filter.mode === 'reject'
+                                  ? 'bg-[#F43F5E] text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Нет
+                            </button>
+                          </div>
+
+                          <button
+                            onClick={() => removeFilter(filter.id)}
+                            title="Удалить фильтр"
+                            className="md:hidden p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Value Area */}
+                      <div className="flex-1 min-w-0">
+                        {BOOLEAN_ONLY_FILTERS.has(filter.key) ? (
+                          <div className="hidden md:block" />
+                        ) : filter.key === 'uniqueness' ? (
+                          <CustomSelect
+                            value={
+                              UNIQUENESS_OPTIONS.some((o) => o.value === filter.value)
+                                ? filter.value
+                                : 'campaign'
+                            }
+                            options={UNIQUENESS_OPTIONS}
+                            onChange={(val) => updateFilter(filter.id, { value: val })}
+                            className="max-w-sm"
+                          />
+                        ) : isListFilter ? (
+                          <MultiSelect
+                            values={filter.tags}
+                            options={dictOptions}
+                            onChange={(tags) => updateFilter(filter.id, { tags })}
+                            placeholder={catalogItem?.placeholder || 'Выберите из списка...'}
+                            allowCustomAdd
+                            customAddLabel={`Добавить свой вариант в «${filter.label}»`}
+                            onAddCustomOption={(opt) => onAddDictionaryOption(filter.key, opt)}
+                          />
+                        ) : (
+                          <div>
+                            <input
+                              value={filter.value}
+                              onChange={(e) => updateFilter(filter.id, { value: e.target.value })}
+                              placeholder={catalogItem?.placeholder || 'Введите значение...'}
+                              className="w-full h-10 px-3 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[13px] text-slate-200 placeholder-slate-500 focus:outline-none font-mono"
+                            />
+                            {catalogItem?.hint && (
+                              <div className="mt-1 text-[11px] text-slate-500">{catalogItem.hint}</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Desktop Remove */}
+                      <button
+                        onClick={() => removeFilter(filter.id)}
+                        title="Удалить фильтр"
+                        className="hidden md:flex p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+
+            {/* Bottom Dashed Add Button */}
+            <button
+              onClick={() => {
+                setPickerOpen(true)
+                searchInputRef.current?.focus()
+              }}
+              className="w-full flex items-center justify-center gap-2 min-h-[44px] px-3 py-2 rounded-xl border border-dashed border-[#2C3752] hover:border-[#3B82F6]/60 bg-[#0D121D]/50 hover:bg-[#3B82F6]/5 text-[12.5px] sm:text-[13px] text-slate-400 hover:text-[#60A5FA] transition-colors cursor-pointer text-center"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Добавить ещё фильтр (Страна, Город, Модель телефона, ОС, IP, Sub ID...)</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

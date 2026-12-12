@@ -1,0 +1,108 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: traxio_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-traxio}
+      POSTGRES_USER: ${POSTGRES_USER:-traxio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-traxio_secret_change_me}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-traxio} -d ${POSTGRES_DB:-traxio}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24-alpine
+    container_name: traxio_clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-traxio}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-traxio}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-traxio_ch_secret}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - ch_data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user ${CLICKHOUSE_USER:-traxio} --password ${CLICKHOUSE_PASSWORD:-traxio_ch_secret} --query 'SELECT 1' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    container_name: traxio_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    image: ghcr.io/john-mavlonov/traxio-backend:${TRAXIO_VERSION:-latest}
+    container_name: traxio_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      POSTGRES_DSN: "postgres://${POSTGRES_USER:-traxio}:${POSTGRES_PASSWORD:-traxio_secret_change_me}@postgres:5432/${POSTGRES_DB:-traxio}?sslmode=disable"
+      CLICKHOUSE_ADDR: "clickhouse:9000"
+      CLICKHOUSE_DB: "${CLICKHOUSE_DB:-traxio}"
+      CLICKHOUSE_USER: "${CLICKHOUSE_USER:-traxio}"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD:-traxio_ch_secret}"
+      REDIS_ADDR: "redis:6379"
+      JWT_SECRET: "${JWT_SECRET:-change_this_to_a_long_random_jwt_secret_in_production}"
+      ADMIN_LOGIN: "${ADMIN_LOGIN:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-traxio2026}"
+      STORAGE_DIR: "/app/storage"
+      GEOIP_CITY_DB: "/app/storage/geoip/GeoLite2-City.mmdb"
+      GEOIP_ASN_DB: "/app/storage/geoip/GeoLite2-ASN.mmdb"
+    volumes:
+      - traxio_storage:/app/storage
+
+  frontend:
+    image: ghcr.io/john-mavlonov/traxio-frontend:${TRAXIO_VERSION:-latest}
+    container_name: traxio_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: traxio_caddy
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pg_data:
+  ch_data:
+  redis_data:
+  traxio_storage:
+  caddy_data:
+  caddy_config:

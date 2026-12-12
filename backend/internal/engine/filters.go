@@ -1,0 +1,296 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"traxio/internal/models"
+)
+
+type EvalInput struct {
+	Detected         DetectedContext
+	Query            url.Values
+	CampaignID       string
+	StreamID         string
+	IsUniqueCampaign bool
+	IsUniqueStream   bool
+	IsUniqueGlobal   bool
+}
+
+func EvaluateStreamFilters(ctx context.Context, rdb *redis.Client, stream models.Stream, in EvalInput) (bool, string) {
+	if len(stream.Filters) == 0 {
+		return true, "Поток без фильтров"
+	}
+
+	isOR := strings.ToUpper(stream.FilterRelation) == "OR"
+
+	for _, f := range stream.Filters {
+		matched := evalSingleFilter(ctx, rdb, f, in)
+		if f.Mode == "reject" {
+			matched = !matched
+		}
+
+		if isOR && matched {
+			return true, fmt.Sprintf("Сработал фильтр «%s»", f.Label)
+		}
+		if !isOR && !matched {
+			return false, fmt.Sprintf("Не пройден фильтр «%s»", f.Label)
+		}
+	}
+
+	if isOR {
+		return false, "Ни один фильтр (ИЛИ) не сработал"
+	}
+	return true, fmt.Sprintf("Все %d фильтров пройдены", len(stream.Filters))
+}
+
+func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFilter, in EvalInput) bool {
+	d := in.Detected
+	switch f.Key {
+	case "bot":
+		return d.IsBot
+	case "proxy":
+		return d.IsProxy
+	case "spy_tools":
+		return d.IsSpyTool
+	case "empty_referrer":
+		return d.IsEmptyReferer
+	case "country":
+		return matchList(d.Country, f.Tags, f.Value)
+	case "region":
+		return matchList(d.Region, f.Tags, f.Value)
+	case "city":
+		return matchList(d.City, f.Tags, f.Value)
+	case "language":
+		return matchList(d.Language, f.Tags, f.Value)
+	case "device_type":
+		return matchList(d.DeviceType, f.Tags, f.Value)
+	case "device_model":
+		return matchList(d.DeviceModel, f.Tags, f.Value)
+	case "os":
+		return matchList(d.OS, f.Tags, f.Value)
+	case "browser":
+		return matchList(d.Browser, f.Tags, f.Value)
+	case "isp":
+		return matchListContains(d.ISP, f.Tags, f.Value)
+	case "operator":
+		// Match both normalized carrier name (e.g. Beeline) AND raw ASN/ISP org (e.g. PVimpelCom)
+		if matchListContains(d.MobileOperator, f.Tags, f.Value) {
+			return true
+		}
+		if d.ISP != UnknownValue && matchListContains(d.ISP, f.Tags, f.Value) {
+			return true
+		}
+		return false
+	case "x_requested_with":
+		return matchPatternList(d.XRequestedWith, f.Value)
+	case "connection_type":
+		return matchList(d.ConnectionType, f.Tags, f.Value)
+	case "ip":
+		return matchIPList(d.IP, f.Value)
+	case "user_agent":
+		return matchPatternList(d.UserAgent, f.Value)
+	case "referrer":
+		return matchPatternList(d.Referer, f.Value)
+	case "sub_id_1":
+		return matchPatternList(in.Query.Get("sub_id_1"), f.Value)
+	case "sub_id_2":
+		return matchPatternList(in.Query.Get("sub_id_2"), f.Value)
+	case "parameter":
+		return matchCustomParameter(in.Query, f.Value)
+	case "uniqueness":
+		switch f.Value {
+		case "stream":
+			return in.IsUniqueStream
+		case "global":
+			return in.IsUniqueGlobal
+		default:
+			return in.IsUniqueCampaign
+		}
+	case "limit":
+		return checkClickLimit(ctx, rdb, in.StreamID, f.Value)
+	case "schedule":
+		return checkSchedule(f.Value)
+	default:
+		return true
+	}
+}
+
+func matchList(actual string, tags []string, fallbackVal string) bool {
+	candidates := tags
+	if len(candidates) == 0 && strings.TrimSpace(fallbackVal) != "" {
+		for _, p := range strings.Split(fallbackVal, ",") {
+			if t := strings.TrimSpace(p); t != "" {
+				candidates = append(candidates, t)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return true
+	}
+	actualLower := strings.ToLower(strings.TrimSpace(actual))
+	for _, c := range candidates {
+		if strings.ToLower(strings.TrimSpace(c)) == actualLower {
+			return true
+		}
+	}
+	return false
+}
+
+func matchListContains(actual string, tags []string, fallbackVal string) bool {
+	candidates := tags
+	if len(candidates) == 0 && strings.TrimSpace(fallbackVal) != "" {
+		for _, p := range strings.Split(fallbackVal, ",") {
+			if t := strings.TrimSpace(p); t != "" {
+				candidates = append(candidates, t)
+			}
+		}
+	}
+	actualLower := strings.ToLower(strings.TrimSpace(actual))
+	for _, c := range candidates {
+		cl := strings.ToLower(strings.TrimSpace(c))
+		if cl == actualLower || (cl != UnknownValue && strings.Contains(actualLower, cl)) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchIPList(ipStr, rawList string) bool {
+	ip := net.ParseIP(ipStr)
+	if ip == nil {
+		return false
+	}
+	for _, token := range strings.Split(rawList, ",") {
+		t := strings.TrimSpace(token)
+		if t == "" {
+			continue
+		}
+		if strings.Contains(t, "/") {
+			if _, ipNet, err := net.ParseCIDR(t); err == nil && ipNet.Contains(ip) {
+				return true
+			}
+		} else if other := net.ParseIP(t); other != nil && other.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchPatternList(actual, rawPatterns string) bool {
+	actualTrim := strings.TrimSpace(actual)
+	for _, part := range strings.Split(rawPatterns, ",") {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		if p == "@empty" {
+			if actualTrim == "" {
+				return true
+			}
+			continue
+		}
+		if strings.HasPrefix(p, "/") && len(p) > 2 {
+			// Support /regex/ and /regex/i
+			var pattern string
+			if strings.HasSuffix(p, "/i") && len(p) > 3 {
+				pattern = "(?i)" + p[1:len(p)-2]
+			} else if strings.HasSuffix(p, "/") {
+				pattern = p[1 : len(p)-1]
+			}
+			if pattern != "" {
+				if re, err := regexp.Compile(pattern); err == nil && re.MatchString(actualTrim) {
+					return true
+				}
+				continue
+			}
+		}
+		if strings.Contains(p, "*") {
+			escaped := regexp.QuoteMeta(p)
+			regexStr := "^" + strings.ReplaceAll(escaped, `\*`, ".*") + "$"
+			if re, err := regexp.Compile("(?i)" + regexStr); err == nil && re.MatchString(actualTrim) {
+				return true
+			}
+			continue
+		}
+		if strings.EqualFold(actualTrim, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchCustomParameter(q url.Values, raw string) bool {
+	for _, expr := range strings.Split(raw, ",") {
+		e := strings.TrimSpace(expr)
+		if e == "" {
+			continue
+		}
+		if strings.Contains(e, "!=") {
+			parts := strings.SplitN(e, "!=", 2)
+			val := q.Get(strings.TrimSpace(parts[0]))
+			if !matchPatternList(val, strings.TrimSpace(parts[1])) {
+				return true
+			}
+		} else if strings.Contains(e, "=") {
+			parts := strings.SplitN(e, "=", 2)
+			val := q.Get(strings.TrimSpace(parts[0]))
+			if matchPatternList(val, strings.TrimSpace(parts[1])) {
+				return true
+			}
+		} else if q.Has(e) {
+			return true
+		}
+	}
+	return false
+}
+
+func checkClickLimit(ctx context.Context, rdb *redis.Client, streamID, raw string) bool {
+	if rdb == nil || strings.TrimSpace(raw) == "" {
+		return true
+	}
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return true
+	}
+	limit, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil || limit <= 0 {
+		return true
+	}
+	now := time.Now().UTC()
+	key := fmt.Sprintf("traxio:cap:%s:%s", streamID, now.Format("2006-01-02"))
+	if strings.Contains(strings.ToLower(raw), "час") || strings.Contains(strings.ToLower(raw), "hour") {
+		key = fmt.Sprintf("traxio:cap:%s:%s", streamID, now.Format("2006-01-02-15"))
+	}
+	cur, err := rdb.Get(ctx, key).Int64()
+	if err != nil {
+		return true
+	}
+	return cur < limit
+}
+
+func checkSchedule(raw string) bool {
+	// Basic HH:MM-HH:MM schedule check (UTC)
+	re := regexp.MustCompile(`(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})`)
+	m := re.FindStringSubmatch(raw)
+	if len(m) != 5 {
+		return true
+	}
+	sh, _ := strconv.Atoi(m[1])
+	sm, _ := strconv.Atoi(m[2])
+	eh, _ := strconv.Atoi(m[3])
+	em, _ := strconv.Atoi(m[4])
+	now := time.Now().UTC()
+	cur := now.Hour()*60 + now.Minute()
+	start := sh*60 + sm
+	end := eh*60 + em
+	return cur >= start && cur <= end
+}
