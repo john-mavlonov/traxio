@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -26,15 +29,16 @@ import (
 )
 
 type Server struct {
-	cfg         *config.Config
-	store       *db.Store
-	engine      *engine.Engine
-	landings    *landings.Manager
-	postback    *postback.Service
-	analytics   *analytics.Service
-	router      chi.Router
-	instanceID  string
-	updateCache UpdateCache
+	cfg           *config.Config
+	store         *db.Store
+	engine        *engine.Engine
+	landings      *landings.Manager
+	postback      *postback.Service
+	analytics     *analytics.Service
+	router        chi.Router
+	instanceID    string
+	updateCache   UpdateCache
+	frontendProxy *httputil.ReverseProxy
 }
 
 func NewServer(
@@ -45,14 +49,20 @@ func NewServer(
 	pbSvc *postback.Service,
 	anSvc *analytics.Service,
 ) *Server {
+	feTarget := strings.TrimSpace(os.Getenv("FRONTEND_UPSTREAM"))
+	if feTarget == "" {
+		feTarget = "http://frontend:80"
+	}
+	feURL, _ := url.Parse(feTarget)
 	s := &Server{
-		cfg:        cfg,
-		store:      store,
-		engine:     eng,
-		landings:   lpMgr,
-		postback:   pbSvc,
-		analytics:  anSvc,
-		instanceID: uuid.NewString(),
+		cfg:           cfg,
+		store:         store,
+		engine:        eng,
+		landings:      lpMgr,
+		postback:      pbSvc,
+		analytics:     anSvc,
+		instanceID:    uuid.NewString(),
+		frontendProxy: httputil.NewSingleHostReverseProxy(feURL),
 	}
 	s.setupRoutes()
 	return s
@@ -180,9 +190,9 @@ func (s *Server) setupRoutes() {
 		api.Post("/updates/apply", s.handleApplyUpdate)
 	})
 
-	// Fallback for parked tracking domains hitting root "/" or "/<alias>"
-	r.Get("/{alias}", s.handleTrackClick)
-	r.Get("/", s.handleTrackClick)
+	// Clean Keitaro-style root alias (/<alias>): serves campaign if alias exists, otherwise proxies to Frontend (Admin or LinkCut 404)
+	r.Get("/{alias}", s.handleRootAlias)
+	r.Get("/", s.handleRootFallback)
 
 	s.router = r
 }
@@ -200,6 +210,46 @@ func (s *Server) handleCaddyAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusForbidden)
+}
+
+func (s *Server) handleRootFallback(w http.ResponseWriter, r *http.Request) {
+	if s.frontendProxy != nil {
+		s.frontendProxy.ServeHTTP(w, r)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func (s *Server) handleRootAlias(w http.ResponseWriter, r *http.Request) {
+	alias := strings.TrimSpace(chi.URLParam(r, "alias"))
+
+	// 1. Check if this path is the configured secret admin_path (default /admin)
+	adminPath := "/admin"
+	var saved string
+	if err := s.store.PG.QueryRow(r.Context(), `SELECT setting_value FROM system_settings WHERE setting_key='admin_path'`).Scan(&saved); err == nil && strings.TrimSpace(saved) != "" {
+		adminPath = strings.TrimSpace(saved)
+	}
+	adminPath = "/" + strings.Trim(strings.ToLower(adminPath), "/")
+	if "/"+strings.ToLower(alias) == adminPath {
+		if s.frontendProxy != nil {
+			s.frontendProxy.ServeHTTP(w, r)
+			return
+		}
+	}
+
+	// 2. Check if a campaign with this exact alias exists in RAM
+	token := r.URL.Query().Get("token")
+	if camp, _ := s.engine.ResolveCampaign(alias, token, ""); camp != nil {
+		s.handleTrackClick(w, r)
+		return
+	}
+
+	// 3. Not a campaign alias -> proxy to Frontend SPA (renders LinkCut 404 page)
+	if s.frontendProxy != nil {
+		s.frontendProxy.ServeHTTP(w, r)
+		return
+	}
+	http.NotFound(w, r)
 }
 
 func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {

@@ -19,6 +19,7 @@ import {
 import type { Campaign, Stream, StreamType } from '../types/traxio'
 import { buildTrackingUrl } from '../utils/url'
 import { CustomSelect } from '../components/ui/CustomSelect'
+import { NumberInput } from '../components/ui/NumberInput'
 import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal'
 import { api } from '../api/client'
 
@@ -430,12 +431,12 @@ export function CampaignDetailPage({
                   ]}
                   onChange={setEditCostModel}
                 />
-                <input
-                  type="number"
-                  step="0.001"
-                  value={editCostValue}
-                  onChange={(e) => setEditCostValue(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none"
+                <NumberInput
+                  value={Number(editCostValue) || 0}
+                  onChange={(val) => setEditCostValue(String(val))}
+                  min={0}
+                  step={0.01}
+                  prefix="$"
                 />
               </div>
             </div>

@@ -8,5 +8,5 @@ export function buildTrackingUrl(domain: string, alias: string): string {
     /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(cleanHost)
 
   const proto = isLocalOrIP ? 'http' : 'https'
-  return `${proto}://${cleanHost}/t/${alias}`
+  return `${proto}://${cleanHost}/${alias}`
 }

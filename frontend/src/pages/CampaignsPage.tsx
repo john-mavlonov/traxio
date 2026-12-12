@@ -7,6 +7,7 @@ import {
   type ColumnDef,
 } from '../components/ui/ColumnsSelectorModal'
 import { CustomSelect } from '../components/ui/CustomSelect'
+import { NumberInput } from '../components/ui/NumberInput'
 import { buildTrackingUrl } from '../utils/url'
 import { KEITARO_STAT_COLUMNS, renderKeitaroStatCell } from '../utils/keitaroColumns'
 import { api } from '../api/client'
@@ -311,14 +312,13 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-slate-400">Сумма расхода ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={costAmount}
-                    onChange={(e) => setCostAmount(e.target.value)}
-                    className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none"
+                  <label className="text-slate-400">Сумма расхода</label>
+                  <NumberInput
+                    value={Number(costAmount) || 0}
+                    onChange={(val) => setCostAmount(String(val))}
+                    min={0}
+                    step={5}
+                    prefix="$"
                   />
                 </div>
                 <div className="space-y-1">

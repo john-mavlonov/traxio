@@ -14,6 +14,7 @@ import {
   Settings2,
 } from 'lucide-react'
 import { api } from '../api/client'
+import { NumberInput } from './ui/NumberInput'
 
 interface ReleaseItem {
   tagName: string
@@ -252,14 +253,16 @@ export function UpdatesPanel({
                   <span>Автопроверка обновлений</span>
                 </label>
                 <div className="inline-flex items-center gap-2 text-slate-400 text-[12.5px]">
-                  <span>Интервал (мин):</span>
-                  <input
-                    type="number"
+                  <span>Интервал:</span>
+                  <NumberInput
+                    size="sm"
+                    value={Number(intervalMin) || 10}
+                    onChange={(val) => setIntervalMin(String(val))}
                     min={1}
                     max={1440}
-                    value={intervalMin}
-                    onChange={(e) => setIntervalMin(e.target.value)}
-                    className="w-20 h-8 px-2.5 rounded-lg bg-[#0D121D] border border-[#1E2638] font-mono text-white text-center focus:outline-none focus:border-[#3B82F6]"
+                    step={5}
+                    suffix="мин"
+                    className="w-36"
                   />
                 </div>
               </div>

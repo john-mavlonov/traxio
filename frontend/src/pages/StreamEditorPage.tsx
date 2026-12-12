@@ -28,6 +28,7 @@ import type {
 } from '../types/traxio'
 import { FILTER_CATALOG } from '../data/mockData'
 import { CustomSelect, MultiSelect, type SelectOption } from '../components/ui/CustomSelect'
+import { NumberInput } from '../components/ui/NumberInput'
 import { useHashTab } from '../hooks/useHashTab'
 
 interface StreamEditorPageProps {
@@ -277,14 +278,14 @@ export function StreamEditorPage({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-[12.5px] font-medium text-slate-300">Вес потока (%)</label>
-                <input
-                  type="number"
+                <label className="text-[12.5px] font-medium text-slate-300">Вес потока</label>
+                <NumberInput
+                  value={draft.weight}
+                  onChange={(val) => setDraft({ ...draft, weight: val })}
                   min={0}
                   max={100}
-                  value={draft.weight}
-                  onChange={(e) => setDraft({ ...draft, weight: Number(e.target.value) })}
-                  className="w-full h-10 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[13.5px] text-white focus:outline-none"
+                  step={5}
+                  suffix="%"
                 />
               </div>
 
@@ -389,20 +390,23 @@ export function StreamEditorPage({
                         >
                           <span className="text-[13px] text-slate-200 truncate">{lp.name}</span>
                           <div className="flex items-center gap-2 shrink-0">
-                            <input
-                              type="number"
+                            <NumberInput
+                              size="sm"
                               value={lp.weight}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 setDraft({
                                   ...draft,
                                   landings: draft.landings.map((x) =>
-                                    x.id === lp.id ? { ...x, weight: Number(e.target.value) } : x,
+                                    x.id === lp.id ? { ...x, weight: val } : x,
                                   ),
                                 })
                               }
-                              className="w-16 h-7 px-2 rounded bg-[#0A0D14] border border-[#1E2638] font-mono text-[12px] text-right text-white"
+                              min={0}
+                              max={100}
+                              step={5}
+                              suffix="%"
+                              className="w-32"
                             />
-                            <span className="text-[12px] text-slate-500">%</span>
                             <button
                               onClick={() =>
                                 setDraft({
@@ -456,20 +460,23 @@ export function StreamEditorPage({
                         >
                           <span className="text-[13px] text-slate-200 truncate">{of.name}</span>
                           <div className="flex items-center gap-2 shrink-0">
-                            <input
-                              type="number"
+                            <NumberInput
+                              size="sm"
                               value={of.weight}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 setDraft({
                                   ...draft,
                                   offers: draft.offers.map((x) =>
-                                    x.id === of.id ? { ...x, weight: Number(e.target.value) } : x,
+                                    x.id === of.id ? { ...x, weight: val } : x,
                                   ),
                                 })
                               }
-                              className="w-16 h-7 px-2 rounded bg-[#0A0D14] border border-[#1E2638] font-mono text-[12px] text-right text-white"
+                              min={0}
+                              max={100}
+                              step={5}
+                              suffix="%"
+                              className="w-32"
                             />
-                            <span className="text-[12px] text-slate-500">%</span>
                             <button
                               onClick={() =>
                                 setDraft({

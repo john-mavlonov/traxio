@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { X, Upload } from 'lucide-react'
 import { CustomSelect } from './ui/CustomSelect'
+import { NumberInput } from './ui/NumberInput'
 
 interface ModalShellProps {
   open: boolean
@@ -119,13 +120,13 @@ export function CreateCampaignModal({
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-slate-400">CPC ($)</label>
-            <input
-              type="number"
-              step="0.001"
-              value={costValue}
-              onChange={(e) => setCostValue(e.target.value)}
-              className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none"
+            <label className="text-slate-400">CPC</label>
+            <NumberInput
+              value={Number(costValue) || 0}
+              onChange={(val) => setCostValue(String(val))}
+              min={0}
+              step={0.01}
+              prefix="$"
             />
           </div>
         </div>
@@ -415,22 +416,22 @@ export function CreateOfferModal({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
-            <label className="text-slate-400">Выплата ($)</label>
-            <input
-              type="number"
-              step="0.1"
-              value={payout}
-              onChange={(e) => setPayout(e.target.value)}
-              className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none"
+            <label className="text-slate-400">Выплата</label>
+            <NumberInput
+              value={Number(payout) || 0}
+              onChange={(val) => setPayout(String(val))}
+              min={0}
+              step={1}
+              prefix="$"
             />
           </div>
           <div className="space-y-1.5">
             <label className="text-slate-400">Дневной кап (0 = безлимит)</label>
-            <input
-              type="number"
-              value={dailyCap}
-              onChange={(e) => setDailyCap(e.target.value)}
-              className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none"
+            <NumberInput
+              value={Number(dailyCap) || 0}
+              onChange={(val) => setDailyCap(String(val))}
+              min={0}
+              step={10}
             />
           </div>
         </div>

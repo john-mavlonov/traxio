@@ -4,7 +4,7 @@
 	}
 }
 
-# Admin panel + Click Engine on localhost / IP
+# Admin panel + Click Engine (clean Keitaro-style /<alias> URLs + LinkCut on / + Admin on /admin)
 :80 {
 	handle /api/* {
 		reverse_proxy backend:8080
@@ -15,6 +15,9 @@
 	handle /lp-click* {
 		reverse_proxy backend:8080
 	}
+	handle /lp-assets/* {
+		reverse_proxy backend:8080
+	}
 	handle /hp/* {
 		reverse_proxy backend:8080
 	}
@@ -22,6 +25,13 @@
 		reverse_proxy backend:8080
 	}
 	handle /t/* {
+		reverse_proxy backend:8080
+	}
+	handle /health {
+		reverse_proxy backend:8080
+	}
+	@single_segment path_regexp ^/[a-zA-Z0-9_-]+$
+	handle @single_segment {
 		reverse_proxy backend:8080
 	}
 	handle {
