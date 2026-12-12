@@ -267,6 +267,7 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 	rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
 		SELECT
 			click_id, ts, campaign_id, campaign_name, stream_id, stream_name,
+			domain, source_name,
 			ip, country, region, city, isp, mobile_operator, connection_type,
 			device_type, device_model, os, browser, language,
 			user_agent, x_requested_with, referer, sub_id_1, verdict, verdict_reason, destination, latency_ms
@@ -285,6 +286,7 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 		var ev models.ClickEvent
 		if err := rows.Scan(
 			&ev.ClickID, &ev.Timestamp, &ev.CampaignID, &ev.Campaign, &ev.StreamID, &ev.Stream,
+			&ev.Domain, &ev.SourceName,
 			&ev.IP, &ev.Country, &ev.Region, &ev.City, &ev.ISP, &ev.MobileOperator, &ev.ConnectionType,
 			&ev.DeviceType, &ev.DeviceModel, &ev.OS, &ev.Browser, &ev.Language,
 			&ev.UserAgent, &ev.XRequestedWith, &ev.Referer, &ev.SubID1, &ev.Verdict, &ev.VerdictReason, &ev.Destination, &ev.LatencyMs,

@@ -1,11 +1,16 @@
 package engine
 
 import (
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/oschwald/maxminddb-golang"
 )
@@ -38,6 +43,7 @@ type DetectedContext struct {
 }
 
 type Detector struct {
+	mu         sync.RWMutex
 	cityDB     *maxminddb.Reader
 	asnDB      *maxminddb.Reader
 	dcNetworks []*net.IPNet
@@ -113,15 +119,24 @@ func NewDetector(cityPath, asnPath string) *Detector {
 	d := &Detector{
 		BotDB: NewDynamicBotDB(),
 	}
+	needCity := false
+	needASN := false
 	if r, err := maxminddb.Open(cityPath); err == nil {
 		d.cityDB = r
 		log.Printf("GeoIP City DB loaded: %s", cityPath)
 	} else {
-		log.Printf("GeoIP City DB not found (%s) — running with fallback + headers", cityPath)
+		needCity = true
+		log.Printf("GeoIP City DB not found (%s) — auto-downloading in background...", cityPath)
 	}
 	if r, err := maxminddb.Open(asnPath); err == nil {
 		d.asnDB = r
 		log.Printf("GeoIP ASN DB loaded: %s", asnPath)
+	} else {
+		needASN = true
+		log.Printf("GeoIP ASN DB not found (%s) — auto-downloading in background...", asnPath)
+	}
+	if needCity || needASN {
+		go d.autoDownloadGeoIP(cityPath, asnPath, needCity, needASN)
 	}
 	for _, cidr := range builtinDatacenterCIDRs {
 		if _, ipNet, err := net.ParseCIDR(cidr); err == nil {
@@ -131,7 +146,69 @@ func NewDetector(cityPath, asnPath string) *Detector {
 	return d
 }
 
+func downloadGeoFile(urlStr, destPath string) error {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 90 * time.Second}
+	resp, err := client.Get(urlStr)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return os.ErrInvalid
+	}
+	tmp := destPath + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, resp.Body)
+	_ = f.Close()
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, destPath)
+}
+
+func (d *Detector) autoDownloadGeoIP(cityPath, asnPath string, needCity, needASN bool) {
+	if needCity {
+		if err := downloadGeoFile("https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-City.mmdb", cityPath); err == nil {
+			if r, err := maxminddb.Open(cityPath); err == nil {
+				d.mu.Lock()
+				if d.cityDB != nil {
+					_ = d.cityDB.Close()
+				}
+				d.cityDB = r
+				d.mu.Unlock()
+				log.Printf("GeoIP City DB auto-downloaded and loaded: %s", cityPath)
+			}
+		} else {
+			log.Printf("GeoIP City DB auto-download failed: %v", err)
+		}
+	}
+	if needASN {
+		if err := downloadGeoFile("https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-ASN.mmdb", asnPath); err == nil {
+			if r, err := maxminddb.Open(asnPath); err == nil {
+				d.mu.Lock()
+				if d.asnDB != nil {
+					_ = d.asnDB.Close()
+				}
+				d.asnDB = r
+				d.mu.Unlock()
+				log.Printf("GeoIP ASN DB auto-downloaded and loaded: %s", asnPath)
+			}
+		} else {
+			log.Printf("GeoIP ASN DB auto-download failed: %v", err)
+		}
+	}
+}
+
 func (d *Detector) Close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.cityDB != nil {
 		_ = d.cityDB.Close()
 	}
@@ -175,9 +252,14 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 
 	// MaxMind lookup
 	if parsedIP := net.ParseIP(ipStr); parsedIP != nil {
-		if d.cityDB != nil {
+		d.mu.RLock()
+		cityReader := d.cityDB
+		asnReader := d.asnDB
+		d.mu.RUnlock()
+
+		if cityReader != nil {
 			var rec geoCityRecord
-			if err := d.cityDB.Lookup(parsedIP, &rec); err == nil {
+			if err := cityReader.Lookup(parsedIP, &rec); err == nil {
 				if rec.Country.ISOCode != "" {
 					ctx.Country = rec.Country.ISOCode
 				}
@@ -189,9 +271,9 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 				}
 			}
 		}
-		if d.asnDB != nil {
+		if asnReader != nil {
 			var asn geoASNRecord
-			if err := d.asnDB.Lookup(parsedIP, &asn); err == nil && asn.AutonomousSystemOrganization != "" {
+			if err := asnReader.Lookup(parsedIP, &asn); err == nil && asn.AutonomousSystemOrganization != "" {
 				ctx.ISP = asn.AutonomousSystemOrganization
 				if op := detectMobileOperator(asn.AutonomousSystemOrganization); op != "" {
 					ctx.MobileOperator = op
@@ -245,6 +327,11 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		}
 	}
 
+	// Default connection type for residential / broadband ISP
+	if ctx.ISP != UnknownValue && ctx.ConnectionType == UnknownValue {
+		ctx.ConnectionType = "Wi-Fi / Кабель"
+	}
+
 	// User-Agent parsing & Bot detection
 	uaLower := strings.ToLower(ua)
 	if strings.TrimSpace(ua) == "" {
@@ -264,11 +351,12 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		ctx.DeviceModel = detectDeviceModel(ua, uaLower)
 
 		// Header anomaly / fingerprint checks for stealth bots
+		// Note: do NOT flag Chrome's normal Omnibox Sec-Purpose: prefetch as bot
 		if !ctx.IsBot {
 			secPurpose := strings.ToLower(r.Header.Get("Sec-Purpose") + " " + r.Header.Get("Purpose"))
-			if strings.Contains(secPurpose, "prefetch") || strings.Contains(secPurpose, "preview") {
+			if strings.Contains(secPurpose, "preview") {
 				ctx.IsBot = true
-				ctx.BotReason = "Превью/предзагрузка (Sec-Purpose)"
+				ctx.BotReason = "Превью-бот (Sec-Purpose: preview)"
 			} else if strings.Contains(uaLower, "mozilla/5.0") &&
 				(strings.Contains(uaLower, "chrome/") || strings.Contains(uaLower, "safari/") || strings.Contains(uaLower, "firefox/")) &&
 				strings.TrimSpace(r.Header.Get("Accept-Language")) == "" &&
@@ -428,24 +516,56 @@ func detectDeviceModel(rawUA, ua string) string {
 		return "iPhone"
 	case strings.Contains(ua, "ipad"):
 		return "iPad"
+	case strings.Contains(ua, "sm-s93"):
+		return "Samsung Galaxy S25"
 	case strings.Contains(ua, "sm-s92"):
 		return "Samsung Galaxy S24"
 	case strings.Contains(ua, "sm-s91"):
 		return "Samsung Galaxy S23"
+	case strings.Contains(ua, "sm-s90"):
+		return "Samsung Galaxy S22"
 	case strings.Contains(ua, "sm-a55") || strings.Contains(ua, "sm-a54"):
 		return "Samsung Galaxy A55"
+	case strings.Contains(ua, "sm-f9") || strings.Contains(ua, "sm-f7"):
+		return "Samsung Galaxy Z"
+	case strings.Contains(ua, "sm-"):
+		return "Samsung Galaxy"
 	case strings.Contains(ua, "pixel 9"):
 		return "Google Pixel 9"
 	case strings.Contains(ua, "pixel 8"):
 		return "Google Pixel 8"
-	case strings.Contains(ua, "xiaomi") || strings.Contains(ua, "redmi") || strings.Contains(ua, "poco"):
+	case strings.Contains(ua, "pixel 7"):
+		return "Google Pixel 7"
+	case strings.Contains(ua, "pixel"):
+		return "Google Pixel"
+	case strings.Contains(ua, "poco"):
+		return "POCO"
+	case strings.Contains(ua, "xiaomi") || strings.Contains(ua, "redmi"):
 		return "Xiaomi / Redmi"
 	case strings.Contains(ua, "oneplus"):
 		return "OnePlus"
 	case strings.Contains(ua, "huawei"):
 		return "Huawei"
+	case strings.Contains(ua, "honor"):
+		return "Honor"
+	case strings.Contains(ua, "oppo") || strings.Contains(ua, "cph"):
+		return "OPPO"
+	case strings.Contains(ua, "vivo"):
+		return "Vivo"
+	case strings.Contains(ua, "realme") || strings.Contains(ua, "rmx"):
+		return "Realme"
+	case strings.Contains(ua, "motorola") || strings.Contains(ua, "moto "):
+		return "Motorola"
 	case strings.Contains(rawUA, "Macintosh"):
 		return "Mac"
+	case strings.Contains(ua, "cros"):
+		return "Chromebook"
+	case strings.Contains(ua, "windows nt"):
+		return "Windows PC"
+	case strings.Contains(ua, "android"):
+		return "Android Smartphone"
+	case strings.Contains(ua, "linux"):
+		return "Linux PC"
 	default:
 		return UnknownValue
 	}
