@@ -122,6 +122,16 @@ export interface ClickLogEntry {
   verdictReason: string
   destination: string
   subId1: string
+  subId2?: string
+  subId3?: string
+  subId4?: string
+  subId5?: string
+  keyword?: string
+  site?: string
+  cost?: number
+  revenue?: number
+  conversions?: number
+  conversionStatus?: string
   userAgent: string
   xRequestedWith?: string
   referer: string

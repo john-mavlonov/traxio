@@ -102,6 +102,13 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                 ['Назначение', click.destination || '—'],
                 ['Домен', click.domain || '—'],
                 ['Источник', click.sourceName || '—'],
+                [
+                  'Конверсия / Доход',
+                  Number(click.revenue ?? 0) > 0 || Number(click.conversions ?? 0) > 0
+                    ? `${click.conversionStatus === 'lead' ? 'Лид' : 'Продажа'} (+$${Number(click.revenue ?? 0).toFixed(2)})`
+                    : 'Нет конверсий ($0.00)',
+                ],
+                ['Расход клика', `$${Number(click.cost ?? 0).toFixed(3)}`],
               ].map(([k, v]) => (
                 <div key={k} className="flex items-start justify-between gap-3">
                   <span className="text-slate-500 shrink-0">{k}</span>
@@ -162,7 +169,10 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                 ['Sub ID 1', click.subId1 || '—'],
                 ['Sub ID 2', click.subId2 || '—'],
                 ['Sub ID 3', click.subId3 || '—'],
+                ['Sub ID 4', click.subId4 || '—'],
+                ['Sub ID 5', click.subId5 || '—'],
                 ['Keyword', click.keyword || '—'],
+                ['Site / Площадка', click.site || '—'],
                 ['X-Requested-With', click.xRequestedWith || '(пусто)'],
                 ['Referer', click.referer || '(пусто)'],
               ].map(([k, v]) => (

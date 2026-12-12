@@ -152,14 +152,7 @@ export function CampaignDetailPage({
   const domainOpts = Array.from(new Set([window.location.host || 'localhost', campaign.domain, ...domains].filter(Boolean)))
   const sourceOpts = Array.from(new Set([campaign.source, ...sources, 'Facebook Ads', 'Google Ads', 'TikTok Ads', 'Прямой трафик'].filter(Boolean)))
 
-  const baseTrackingUrl = buildTrackingUrl(campaign.domain, campaign.alias)
-  const activeParams = (Array.isArray(campaign.parameters) ? campaign.parameters : []).filter((p) => p.param.trim() !== '')
-  const trackingUrl =
-    activeParams.length > 0
-      ? `${baseTrackingUrl}?${activeParams
-          .map((p) => `${encodeURIComponent(p.param.trim())}=${p.placeholder.trim() || `{${p.param.trim()}}`}`)
-          .join('&')}`
-      : baseTrackingUrl
+  const trackingUrl = buildTrackingUrl(campaign.domain, campaign.alias, campaign.parameters)
 
   const handleCopy = () => {
     navigator.clipboard?.writeText(trackingUrl)
@@ -515,7 +508,9 @@ export function CampaignDetailPage({
                   >
                     <CustomSelect
                       value={p.key}
-                      options={PARAM_SLOT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                      options={PARAM_SLOT_OPTIONS.filter(
+                        (o) => o.value === p.key || !editParams.some((other, oi) => oi !== idx && other.key === o.value),
+                      ).map((o) => ({ value: o.value, label: o.label }))}
                       onChange={(val) =>
                         setEditParams((prev) =>
                           prev.map((item, i) => (i === idx ? { ...item, key: val } : item)),

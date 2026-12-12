@@ -98,6 +98,12 @@ export const TOP_ENTITIES_OPTIONS: SelectOption[] = [
   { value: 'operators', label: 'Мобильные операторы', sublabel: 'Operators' },
   { value: 'isps', label: 'Провайдеры / ISP', sublabel: 'ISP' },
   { value: 'sites', label: 'Сайты / Площадки', sublabel: 'Site' },
+  { value: 'sub_id_1', label: 'Sub ID 1 (Канал / Метка 1)', sublabel: 'Sub ID 1' },
+  { value: 'sub_id_2', label: 'Sub ID 2', sublabel: 'Sub ID 2' },
+  { value: 'sub_id_3', label: 'Sub ID 3', sublabel: 'Sub ID 3' },
+  { value: 'sub_id_4', label: 'Sub ID 4', sublabel: 'Sub ID 4' },
+  { value: 'sub_id_5', label: 'Sub ID 5', sublabel: 'Sub ID 5' },
+  { value: 'keyword', label: 'Keyword', sublabel: 'Keyword' },
 ]
 
 export const RECENT_CLICKS_COLUMNS_OPTIONS: SelectOption[] = [
@@ -122,7 +128,14 @@ export const RECENT_CLICKS_COLUMNS_OPTIONS: SelectOption[] = [
   { value: 'verdict_reason', label: 'Причина вердикта', sublabel: 'Reason' },
   { value: 'proxy', label: 'Прокси', sublabel: 'Proxy' },
   { value: 'destination', label: 'Назначение', sublabel: 'Destination' },
-  { value: 'subid', label: 'Sub ID 1', sublabel: 'Subid' },
+  { value: 'conversion', label: 'Конверсия', sublabel: 'Conv.' },
+  { value: 'revenue', label: 'Доход ($)', sublabel: 'Revenue' },
+  { value: 'subid', label: 'Sub ID 1', sublabel: 'Sub ID 1' },
+  { value: 'sub_id_2', label: 'Sub ID 2', sublabel: 'Sub ID 2' },
+  { value: 'sub_id_3', label: 'Sub ID 3', sublabel: 'Sub ID 3' },
+  { value: 'sub_id_4', label: 'Sub ID 4', sublabel: 'Sub ID 4' },
+  { value: 'sub_id_5', label: 'Sub ID 5', sublabel: 'Sub ID 5' },
+  { value: 'keyword', label: 'Keyword', sublabel: 'Keyword' },
   { value: 'referer', label: 'Реферер', sublabel: 'Referer' },
   { value: 'user_agent', label: 'User-Agent', sublabel: 'UA' },
   { value: 'latency', label: 'Задержка (мс)', sublabel: 'Latency' },

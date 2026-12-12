@@ -30,6 +30,11 @@ const GROUP_OPTIONS: SelectOption[] = [
   'Провайдер / ISP',
   'Мобильный оператор',
   'Sub ID 1',
+  'Sub ID 2',
+  'Sub ID 3',
+  'Sub ID 4',
+  'Sub ID 5',
+  'Keyword',
   'Браузер',
   'ОС',
 ].map((g) => ({ value: g, label: g }))

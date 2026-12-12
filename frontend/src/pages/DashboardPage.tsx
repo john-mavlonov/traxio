@@ -898,10 +898,82 @@ export function DashboardPage({
                                 {log.destination || '—'}
                               </td>
                             )
+                          case 'conversion': {
+                            const hasConv = Number(log.conversions ?? 0) > 0 || Boolean(log.conversionStatus)
+                            const st = String(log.conversionStatus || '').toLowerCase()
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
+                                {hasConv ? (
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium ${
+                                      st === 'rejected' || st === 'trash'
+                                        ? 'bg-[#F43F5E]/12 text-[#FDA4AF]'
+                                        : st === 'lead'
+                                          ? 'bg-[#3B82F6]/15 text-[#60A5FA]'
+                                          : 'bg-[#10B981]/15 text-[#34D399]'
+                                    }`}
+                                  >
+                                    {st === 'sale' || st === 'approved' || st === 'confirmed' || st === 'deposit'
+                                      ? 'Продажа'
+                                      : st === 'lead'
+                                        ? 'Лид'
+                                        : st === 'rejected'
+                                          ? 'Отклон.'
+                                          : `Конв. (${log.conversions})`}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-600">—</span>
+                                )}
+                              </td>
+                            )
+                          }
+                          case 'revenue': {
+                            const rev = Number(log.revenue ?? 0)
+                            return (
+                              <td
+                                key={col}
+                                className={`py-2.5 px-3.5 font-mono tabular-nums whitespace-nowrap ${
+                                  rev > 0 ? 'text-[#34D399] font-semibold' : 'text-slate-500'
+                                }`}
+                              >
+                                {rev > 0 ? `+$${rev.toFixed(2)}` : '$0.00'}
+                              </td>
+                            )
+                          }
                           case 'subid':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-300 whitespace-nowrap">
                                 {log.subId1 || '—'}
+                              </td>
+                            )
+                          case 'sub_id_2':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
+                                {log.subId2 || '—'}
+                              </td>
+                            )
+                          case 'sub_id_3':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
+                                {log.subId3 || '—'}
+                              </td>
+                            )
+                          case 'sub_id_4':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
+                                {log.subId4 || '—'}
+                              </td>
+                            )
+                          case 'sub_id_5':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
+                                {log.subId5 || '—'}
+                              </td>
+                            )
+                          case 'keyword':
+                            return (
+                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
+                                {log.keyword || '—'}
                               </td>
                             )
                           case 'referer':

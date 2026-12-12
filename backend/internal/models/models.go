@@ -190,5 +190,8 @@ type ClickEvent struct {
 	VerdictReason    string    `json:"verdictReason"`
 	Destination      string    `json:"destination"`
 	Cost             float64   `json:"cost"`
+	Revenue          float64   `json:"revenue"`
+	Conversions      uint64    `json:"conversions"`
+	ConversionStatus string    `json:"conversionStatus"`
 	LatencyMs        float32   `json:"latencyMs"`
 }

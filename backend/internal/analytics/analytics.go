@@ -81,6 +81,12 @@ var allowedEntityCols = map[string]string{
 	"operators":   "mobile_operator",
 	"isps":        "isp",
 	"sites":       "site",
+	"sub_id_1":    "sub_id_1",
+	"sub_id_2":    "sub_id_2",
+	"sub_id_3":    "sub_id_3",
+	"sub_id_4":    "sub_id_4",
+	"sub_id_5":    "sub_id_5",
+	"keyword":     "keyword",
 }
 
 func parseDateBounds(fromStr, toStr string, tzOffsetMin int) (time.Time, time.Time) {
@@ -203,22 +209,32 @@ func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr s
 		}
 		qRows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
 			SELECT
-				if(%s = '', '(пусто)', %s) AS grp,
+				if(c.%s = '', '(пусто)', c.%s) AS grp,
 				count() AS clicks,
-				countIf(is_unique_campaign = 1) AS uniq,
-				countIf(is_bot = 1) AS bots,
-				sum(cost) AS cost
-			FROM traxio.clicks
+				countIf(c.is_unique_campaign = 1) AS uniq,
+				countIf(c.is_bot = 1) AS bots,
+				sum(c.cost) AS cost,
+				toUInt64(sum(ifNull(cv.conv_cnt, 0))) AS leads,
+				sum(ifNull(cv.rev_conf, 0)) AS rev
+			FROM traxio.clicks AS c
+			LEFT JOIN (
+				SELECT
+					click_id,
+					countIf(status IN ('lead','sale','approved','confirmed','deposit')) AS conv_cnt,
+					sumIf(payout, status IN ('sale','approved','confirmed','deposit')) AS rev_conf
+				FROM traxio.conversions
+				GROUP BY click_id
+			) AS cv ON c.click_id = cv.click_id
 			WHERE %s
 			GROUP BY grp
 			ORDER BY clicks DESC
-			LIMIT 8
-		`, col, col, where), args...)
+			LIMIT 12
+		`, col, col, strings.ReplaceAll(where, "ts ", "c.ts ")), args...)
 		list := []TopBlockRow{}
 		if err == nil {
 			for qRows.Next() {
 				var r TopBlockRow
-				if err := qRows.Scan(&r.Name, &r.Clicks, &r.Unique, &r.Bots, &r.Cost); err == nil {
+				if err := qRows.Scan(&r.Name, &r.Clicks, &r.Unique, &r.Bots, &r.Cost, &r.Conversions, &r.Revenue); err == nil {
 					r.Profit = r.Revenue - r.Cost
 					if r.Cost > 0 {
 						r.ROI = (r.Profit / r.Cost) * 100
@@ -259,23 +275,42 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 	}
 	if strings.TrimSpace(search) != "" {
 		like := "%" + strings.TrimSpace(search) + "%"
-		conds = append(conds, "(ip ILIKE ? OR campaign_name ILIKE ? OR isp ILIKE ? OR country ILIKE ?)")
-		args = append(args, like, like, like, like)
+		conds = append(conds, "(c.click_id ILIKE ? OR c.ip ILIKE ? OR c.campaign_name ILIKE ? OR c.isp ILIKE ? OR c.country ILIKE ? OR c.sub_id_1 ILIKE ? OR c.sub_id_2 ILIKE ? OR c.sub_id_3 ILIKE ? OR c.keyword ILIKE ?)")
+		args = append(args, like, like, like, like, like, like, like, like, like)
 	}
 	args = append(args, limit)
 
+	whereClause := strings.Join(conds, " AND ")
+	whereClause = strings.ReplaceAll(whereClause, "campaign_id =", "c.campaign_id =")
+	whereClause = strings.ReplaceAll(whereClause, "verdict =", "c.verdict =")
+	whereClause = strings.ReplaceAll(whereClause, "verdict !=", "c.verdict !=")
+
 	rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
 		SELECT
-			click_id, ts, campaign_id, campaign_name, stream_id, stream_name,
-			domain, source_name,
-			ip, country, region, city, isp, mobile_operator, connection_type,
-			device_type, device_model, os, browser, language,
-			user_agent, x_requested_with, referer, sub_id_1, verdict, verdict_reason, destination, latency_ms
-		FROM traxio.clicks
+			c.click_id, c.ts, c.campaign_id, c.campaign_name, c.stream_id, c.stream_name,
+			c.domain, c.source_name,
+			c.ip, c.country, c.region, c.city, c.isp, c.mobile_operator, c.connection_type,
+			c.device_type, c.device_model, c.os, c.browser, c.language,
+			c.user_agent, c.x_requested_with, c.referer, c.site,
+			c.sub_id_1, c.sub_id_2, c.sub_id_3, c.sub_id_4, c.sub_id_5, c.keyword,
+			c.verdict, c.verdict_reason, c.destination, c.cost, c.latency_ms,
+			toUInt64(ifNull(cv.conv_cnt, 0)) AS conversions,
+			ifNull(cv.rev_conf, 0) AS revenue,
+			ifNull(cv.conv_status, '') AS conv_status
+		FROM traxio.clicks AS c
+		LEFT JOIN (
+			SELECT
+				click_id,
+				countIf(status IN ('lead','sale','approved','confirmed','deposit')) AS conv_cnt,
+				sumIf(payout, status IN ('sale','approved','confirmed','deposit')) AS rev_conf,
+				anyLast(status) AS conv_status
+			FROM traxio.conversions
+			GROUP BY click_id
+		) AS cv ON c.click_id = cv.click_id
 		WHERE %s
-		ORDER BY ts DESC
+		ORDER BY c.ts DESC
 		LIMIT ?
-	`, strings.Join(conds, " AND ")), args...)
+	`, whereClause), args...)
 	if err != nil {
 		return []models.ClickEvent{}, err
 	}
@@ -289,7 +324,10 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 			&ev.Domain, &ev.SourceName,
 			&ev.IP, &ev.Country, &ev.Region, &ev.City, &ev.ISP, &ev.MobileOperator, &ev.ConnectionType,
 			&ev.DeviceType, &ev.DeviceModel, &ev.OS, &ev.Browser, &ev.Language,
-			&ev.UserAgent, &ev.XRequestedWith, &ev.Referer, &ev.SubID1, &ev.Verdict, &ev.VerdictReason, &ev.Destination, &ev.LatencyMs,
+			&ev.UserAgent, &ev.XRequestedWith, &ev.Referer, &ev.Site,
+			&ev.SubID1, &ev.SubID2, &ev.SubID3, &ev.SubID4, &ev.SubID5, &ev.Keyword,
+			&ev.Verdict, &ev.VerdictReason, &ev.Destination, &ev.Cost, &ev.LatencyMs,
+			&ev.Conversions, &ev.Revenue, &ev.ConversionStatus,
 		); err == nil {
 			ev.TimeStr = ev.Timestamp.Format("15:04:05")
 			out = append(out, ev)
@@ -314,18 +352,23 @@ type ReportRow struct {
 }
 
 var reportGroupCols = map[string]string{
-	"Кампания":        "campaign_name",
-	"Страна":          "country",
-	"Поток":           "stream_name",
-	"Оффер":           "offer_name",
-	"Лендинг":         "landing_name",
+	"Кампания":           "campaign_name",
+	"Страна":             "country",
+	"Поток":              "stream_name",
+	"Оффер":              "offer_name",
+	"Лендинг":            "landing_name",
 	"Устройство":         "device_type",
 	"Модель телефона":    "device_model",
 	"Провайдер / ISP":    "isp",
 	"Мобильный оператор": "mobile_operator",
 	"Sub ID 1":           "sub_id_1",
-	"Браузер":         "browser",
-	"ОС":              "os",
+	"Sub ID 2":           "sub_id_2",
+	"Sub ID 3":           "sub_id_3",
+	"Sub ID 4":           "sub_id_4",
+	"Sub ID 5":           "sub_id_5",
+	"Keyword":            "keyword",
+	"Браузер":            "browser",
+	"ОС":                 "os",
 }
 
 func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr string, tzOffsetMin int) ([]ReportRow, int64, error) {
@@ -335,11 +378,11 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 	cols := []string{}
 	for _, g := range []string{g1, g2, g3} {
 		if c, ok := reportGroupCols[g]; ok {
-			cols = append(cols, fmt.Sprintf("if(%s = '', '—', %s)", c, c))
+			cols = append(cols, fmt.Sprintf("if(c.%s = '', '—', c.%s)", c, c))
 		}
 	}
 	if len(cols) == 0 {
-		cols = []string{"campaign_name"}
+		cols = []string{"c.campaign_name"}
 	}
 	groupExpr := "concatWithSeparator(' → ', " + strings.Join(cols, ", ") + ")"
 
@@ -347,12 +390,22 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 		SELECT
 			%s AS grp,
 			count() AS clicks,
-			countIf(is_unique_campaign = 1) AS uniq,
-			countIf(is_bot = 1) AS bots,
-			countIf(lp_viewed = 1) AS lp_views,
-			sum(cost) AS cost
-		FROM traxio.clicks
-		WHERE ts >= ? AND ts <= ?
+			countIf(c.is_unique_campaign = 1) AS uniq,
+			countIf(c.is_bot = 1) AS bots,
+			countIf(c.lp_viewed = 1) AS lp_views,
+			sum(c.cost) AS cost,
+			toUInt64(sum(ifNull(cv.conv_cnt, 0))) AS leads,
+			sum(ifNull(cv.rev_conf, 0)) AS rev
+		FROM traxio.clicks AS c
+		LEFT JOIN (
+			SELECT
+				click_id,
+				countIf(status IN ('lead','sale','approved','confirmed','deposit')) AS conv_cnt,
+				sumIf(payout, status IN ('sale','approved','confirmed','deposit')) AS rev_conf
+			FROM traxio.conversions
+			GROUP BY click_id
+		) AS cv ON c.click_id = cv.click_id
+		WHERE c.ts >= ? AND c.ts <= ?
 		GROUP BY grp
 		ORDER BY clicks DESC
 		LIMIT 200
@@ -366,9 +419,11 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 	for rows.Next() {
 		var r ReportRow
 		var bots, lpViews uint64
-		if err := rows.Scan(&r.Group, &r.Clicks, &r.Unique, &bots, &lpViews, &r.Cost); err == nil {
+		if err := rows.Scan(&r.Group, &r.Clicks, &r.Unique, &bots, &lpViews, &r.Cost, &r.Leads, &r.Revenue); err == nil {
 			if r.Clicks > 0 {
 				r.BotsPercent = (float64(bots) / float64(r.Clicks)) * 100
+				r.CR = (float64(r.Leads) / float64(r.Clicks)) * 100
+				r.EPC = r.Revenue / float64(r.Clicks)
 			}
 			r.Profit = r.Revenue - r.Cost
 			if r.Cost > 0 {

@@ -93,7 +93,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
 
   const copyLink = (e: React.MouseEvent, c: Campaign) => {
     e.stopPropagation()
-    navigator.clipboard?.writeText(buildTrackingUrl(c.domain, c.alias))
+    navigator.clipboard?.writeText(buildTrackingUrl(c.domain, c.alias, c.parameters))
     setCopiedId(c.id)
     setTimeout(() => setCopiedId(null), 1500)
   }
@@ -105,7 +105,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
       case 'domain':
         return <span className="font-mono text-[12px] text-slate-400 whitespace-nowrap">{c.domain}</span>
       case 'link': {
-        const url = buildTrackingUrl(c.domain, c.alias)
+        const url = buildTrackingUrl(c.domain, c.alias, c.parameters)
         return (
           <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
             <button

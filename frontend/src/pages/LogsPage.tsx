@@ -205,6 +205,8 @@ export function LogsPage() {
                 <th className="py-3 px-3 whitespace-nowrap">ISP / Провайдер</th>
                 <th className="py-3 px-3 whitespace-nowrap">Устройство / ОС</th>
                 <th className="py-3 px-3 whitespace-nowrap">Кампания / Поток</th>
+                <th className="py-3 px-3 whitespace-nowrap">Sub ID 1</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Доход</th>
                 <th className="py-3 px-3 whitespace-nowrap">Куда ушёл</th>
                 <th className="py-3 px-4 text-right whitespace-nowrap">Задержка</th>
               </tr>
@@ -212,7 +214,7 @@ export function LogsPage() {
             <tbody className="divide-y divide-[#1E2638]/70 text-[12.5px]">
               {logs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-500">
+                  <td colSpan={10} className="py-10 text-center text-slate-500">
                     Кликов пока нет — перейдите по трекинг-ссылке кампании
                   </td>
                 </tr>
@@ -258,6 +260,20 @@ export function LogsPage() {
                         <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
                           {entry.stream || '—'}
                         </div>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[12px] text-[#93C5FD] whitespace-nowrap max-w-[140px] truncate">
+                        {entry.subId1 || '—'}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {Number(entry.revenue ?? 0) > 0 ? (
+                          <span className="text-[#34D399] font-semibold">
+                            +${Number(entry.revenue).toFixed(2)}
+                          </span>
+                        ) : Number(entry.conversions ?? 0) > 0 ? (
+                          <span className="text-[#60A5FA]">Лид</span>
+                        ) : (
+                          <span className="text-slate-600">—</span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-slate-400 truncate max-w-[200px]">
                         {entry.destination || '—'}
