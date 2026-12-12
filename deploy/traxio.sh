@@ -7,6 +7,9 @@ set -euo pipefail
 # ==============================================================================
 
 INSTALL_DIR="/opt/traxio"
+if [ -d "/opt/traxio-src/.git" ]; then
+  INSTALL_DIR="/opt/traxio-src"
+fi
 BACKUP_DIR="${INSTALL_DIR}/backups"
 ENV_FILE="${INSTALL_DIR}/.env"
 REPO="john-mavlonov/traxio"
@@ -31,9 +34,10 @@ require_root() {
 
 load_env() {
   [ -d "${INSTALL_DIR}" ] || err "Директория ${INSTALL_DIR} не найдена."
-  [ -f "${ENV_FILE}" ] || err "Файл ${ENV_FILE} не найден."
-  # shellcheck disable=SC1090
-  source "${ENV_FILE}"
+  if [ -f "${ENV_FILE}" ]; then
+    # shellcheck disable=SC1090
+    source "${ENV_FILE}"
+  fi
   cd "${INSTALL_DIR}"
 }
 
@@ -59,7 +63,7 @@ cmd_backup() {
   ok "Бэкап сохранён: ${file} ($(du -h "${file}" | awk '{print $1}'))"
 
   # Prune old backups (keep latest MAX_BACKUPS)
-  ls -1t "${BACKUP_DIR}"/pg_*.sql.gz 2>/dev/null | tail -n +"$((MAX_BACKUPS + 1))" | xargs -r rm -f
+  (ls -1t "${BACKUP_DIR}"/pg_*.sql.gz 2>/dev/null | tail -n +"$((MAX_BACKUPS + 1))" | xargs -r rm -f) || true
 }
 
 cmd_restore() {
@@ -101,7 +105,27 @@ cmd_update() {
   # Always create DB backup before updating
   cmd_backup "before_${target}"
 
-  # Refresh Caddyfile & compose if needed
+  # Source-based install (/opt/traxio-src with .git)
+  if [ -d "${INSTALL_DIR}/.git" ]; then
+    log "Обновляем исходники из Git (${target})..."
+    git fetch --all --tags
+    git stash >/dev/null 2>&1 || true
+    if [ "${target}" = "latest" ]; then
+      git checkout main
+      git pull origin main
+    else
+      git checkout "${target}"
+    fi
+    git stash pop >/dev/null 2>&1 || true
+    set_env_version "${target}"
+    log "Пересобираем и перезапускаем backend и frontend..."
+    docker compose up -d --build --no-deps backend frontend
+    ok "TRAXIO успешно обновлён до версии ${target}!"
+    echo -e "  Для отката выполните: ${YELLOW}sudo traxio rollback ${prev}${NC}"
+    return
+  fi
+
+  # GHCR image-based install
   set_env_version "${target}"
   log "Скачиваем образы версии ${target}..."
   if ! docker compose pull backend frontend; then
@@ -127,9 +151,18 @@ cmd_rollback() {
   fi
 
   log "Откатываем TRAXIO на версию ${target}..."
-  set_env_version "${target}"
-  docker compose pull backend frontend
-  docker compose up -d --no-deps backend frontend
+  if [ -d "${INSTALL_DIR}/.git" ]; then
+    git fetch --all --tags
+    git stash >/dev/null 2>&1 || true
+    git checkout "${target}"
+    git stash pop >/dev/null 2>&1 || true
+    set_env_version "${target}"
+    docker compose up -d --build --no-deps backend frontend
+  else
+    set_env_version "${target}"
+    docker compose pull backend frontend
+    docker compose up -d --no-deps backend frontend
+  fi
   ok "Откат на версию ${target} выполнен!"
   echo ""
   echo "Если нужно также откатить базу PostgreSQL, выберите бэкап:"
