@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,7 +18,7 @@ import (
 )
 
 // AppVersion is injected at build time via -ldflags="-X traxio/internal/api.AppVersion=v1.0.0"
-var AppVersion = "v1.0.7"
+var AppVersion = "v1.0.8"
 
 const DefaultUpdateRepoURL = "https://github.com/john-mavlonov/traxio"
 
@@ -152,12 +155,137 @@ func isNewerVersion(latest, current string) bool {
 	return false
 }
 
+var (
+	reHTMLBr   = regexp.MustCompile(`(?i)<br\s*/?>`)
+	reHTMLP    = regexp.MustCompile(`(?i)</p>\s*<p[^>]*>`)
+	reHTMLTags = regexp.MustCompile(`<[^>]+>`)
+)
+
+func cleanAtomHTML(raw string) string {
+	s := reHTMLP.ReplaceAllString(raw, "\n\n")
+	s = reHTMLBr.ReplaceAllString(s, "\n")
+	s = reHTMLTags.ReplaceAllString(s, "")
+	s = html.UnescapeString(s)
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		t := strings.TrimSpace(ln)
+		if t != "" {
+			out = append(out, t)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// fetchGitHubTagsAtom fetches https://github.com/<owner>/<repo>/tags.atom in a single request
+// with ZERO GitHub REST API rate limit (avoids HTTP 403 rate limit exceeded).
+func fetchGitHubTagsAtom(ctx context.Context, repoURL string) ([]ReleaseInfo, error) {
+	u := strings.TrimSpace(repoURL)
+	if u == "" {
+		u = DefaultUpdateRepoURL
+	}
+	u = strings.TrimSuffix(strings.TrimSuffix(u, "/"), ".git")
+	if !strings.HasPrefix(u, "https://github.com/") && !strings.HasPrefix(u, "http://github.com/") {
+		return nil, fmt.Errorf("not a github.com URL")
+	}
+	atomURL := u + "/tags.atom"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, atomURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "TRAXIO-Updater/"+AppVersion)
+	req.Header.Set("Accept", "application/atom+xml, application/xml, text/xml")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("atom HTTP %d", resp.StatusCode)
+	}
+
+	var feed struct {
+		Entries []struct {
+			ID      string `xml:"id"`
+			Updated string `xml:"updated"`
+			Title   string `xml:"title"`
+			Link    struct {
+				Href string `xml:"href,attr"`
+			} `xml:"link"`
+			Content string `xml:"content"`
+		} `xml:"entry"`
+	}
+	if err := xml.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&feed); err != nil {
+		return nil, err
+	}
+
+	out := make([]ReleaseInfo, 0, len(feed.Entries))
+	for _, e := range feed.Entries {
+		tag := ""
+		if idx := strings.LastIndex(e.Link.Href, "/tag/"); idx >= 0 {
+			tag = strings.TrimSpace(e.Link.Href[idx+5:])
+		}
+		if tag == "" {
+			if idx := strings.LastIndex(e.ID, "/"); idx >= 0 {
+				tag = strings.TrimSpace(e.ID[idx+1:])
+			}
+		}
+		if tag == "" {
+			continue
+		}
+		body := cleanAtomHTML(e.Content)
+		if body == "" {
+			body = strings.TrimSpace(e.Title)
+		}
+		if body == "" {
+			body = "Тег " + tag + " в репозитории GitHub."
+		}
+		name := strings.TrimSpace(e.Title)
+		if name == "" || name == tag {
+			name = "TRAXIO " + tag
+		}
+		href := e.Link.Href
+		if href == "" {
+			href = u + "/releases/tag/" + tag
+		}
+		out = append(out, ReleaseInfo{
+			TagName:     tag,
+			Name:        name,
+			Body:        body,
+			PublishedAt: strings.TrimSpace(e.Updated),
+			HTMLURL:     href,
+		})
+	}
+	return out, nil
+}
+
 func (s *Server) refreshUpdates(ctx context.Context) {
 	repoURL, _, _, token := s.loadUpdateConfig(ctx)
 	apiURL := buildReleasesAPIURL(repoURL)
 
 	reqCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
+
+	// For public GitHub repos without a token, use tags.atom first (1 request, 0 rate limit, full tag changelogs).
+	if token == "" && !strings.HasSuffix(strings.ToLower(strings.TrimSpace(repoURL)), ".json") {
+		if atomReleases, err := fetchGitHubTagsAtom(reqCtx, repoURL); err == nil && len(atomReleases) > 0 {
+			latest := AppVersion
+			for _, r := range atomReleases {
+				if !r.Prerelease && r.TagName != "" {
+					latest = r.TagName
+					break
+				}
+			}
+			s.updateCache.mu.Lock()
+			s.updateCache.releases = atomReleases
+			s.updateCache.latestVersion = latest
+			s.updateCache.updateAvailable = isNewerVersion(latest, AppVersion)
+			s.updateCache.lastCheckedAt = time.Now().UTC()
+			s.updateCache.lastError = ""
+			s.updateCache.mu.Unlock()
+			return
+		}
+	}
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, apiURL, nil)
 	if err != nil {

@@ -24,6 +24,7 @@ import {
 import { DEFAULT_DASHBOARD_PREFS, type DashboardPreferences } from './data/dashboardCatalog'
 import { DEFAULT_FILTER_DICTIONARIES } from './data/filterDictionaries'
 import { api, getAuthToken, setAuthToken } from './api/client'
+import { ROUTE_STORAGE_KEY } from './hooks/useHashTab'
 import type { DateRange } from './components/ui/DateRangePicker'
 import type { SelectOption } from './components/ui/CustomSelect'
 import type { Campaign, NavSection, Stream } from './types/traxio'
@@ -63,7 +64,19 @@ const VALID_SECTIONS: NavSection[] = [
 ]
 
 function parseHashRoute(): { section: NavSection; campaignId: string | null; streamId: string | null } {
-  const raw = window.location.hash.replace(/^#\/?/, '').trim()
+  let rawHash = window.location.hash || ''
+  if (!rawHash) {
+    try {
+      const saved = sessionStorage.getItem(ROUTE_STORAGE_KEY)
+      if (saved && saved.startsWith('#/')) {
+        rawHash = saved
+        window.history.replaceState(null, '', window.location.pathname + window.location.search + saved)
+      }
+    } catch {
+      // ignore
+    }
+  }
+  const raw = rawHash.replace(/^#\/?/, '').trim()
   const pathOnly = raw.split('?')[0].trim()
   if (!pathOnly) return { section: 'dashboard', campaignId: null, streamId: null }
   const parts = pathOnly.split('/').filter(Boolean)
@@ -142,6 +155,11 @@ export function App() {
     const curQuery = qIdx === -1 ? '' : curHash.slice(qIdx)
     // Preserve ?tab=... when staying on the same route; clear query when navigating to another section
     const nextHash = curBase === nextBase ? `${nextBase}${curQuery}` : nextBase
+    try {
+      sessionStorage.setItem(ROUTE_STORAGE_KEY, nextHash)
+    } catch {
+      // ignore
+    }
     if (window.location.hash !== nextHash) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash)
     }
