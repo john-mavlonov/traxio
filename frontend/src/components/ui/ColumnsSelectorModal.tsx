@@ -29,6 +29,8 @@ export function ColumnsSelectorModal({
   const [query, setQuery] = useState('')
   const [orderedIds, setOrderedIds] = useState<string[]>([])
   const [checkedSet, setCheckedSet] = useState<Set<string>>(new Set())
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [dragOverId, setDragOverId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -78,9 +80,6 @@ export function ColumnsSelectorModal({
       return copy
     })
   }
-
-  const [dragId, setDragId] = useState<string | null>(null)
-  const [dragOverId, setDragOverId] = useState<string | null>(null)
 
   const reorderByDrop = (fromId: string, toId: string) => {
     if (!fromId || !toId || fromId === toId) return

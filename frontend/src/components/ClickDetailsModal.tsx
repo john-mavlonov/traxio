@@ -68,6 +68,14 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [addedBot, setAddedBot] = useState<{ ip?: boolean; ua?: boolean }>({})
 
+  // Reset per-click modal state whenever a different click is opened
+  useEffect(() => {
+    setAddedBot({})
+    setActiveTab('overview')
+    setHeaderSearch('')
+    setCopiedKey(null)
+  }, [click?.id])
+
   const rawParsed = useMemo<ParsedRawRequest | null>(() => {
     if (!click?.rawRequest) return null
     try {

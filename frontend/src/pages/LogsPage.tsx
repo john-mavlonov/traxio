@@ -1,13 +1,48 @@
 import { useEffect, useState } from 'react'
-import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw } from 'lucide-react'
+import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2 } from 'lucide-react'
 import { api, getAuthToken } from '../api/client'
 import type { ClickLogEntry } from '../types/traxio'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
-import { BrowserIcon, CountryBadge, DeviceIcon, OSIcon } from '../components/ui/MetaIcons'
+import {
+  BrowserIcon,
+  ConnectionIcon,
+  CountryBadge,
+  DeviceIcon,
+  OSIcon,
+  XRWIcon,
+} from '../components/ui/MetaIcons'
+import {
+  ColumnsSelectorModal,
+  useTableColumns,
+  type ColumnDef,
+} from '../components/ui/ColumnsSelectorModal'
+import { RECENT_CLICKS_COLUMNS_OPTIONS } from '../data/dashboardCatalog'
 import { useHashTab } from '../hooks/useHashTab'
 
 const fmt = (v?: string) => (!v || v === '__unknown__' ? 'Неизвестный' : v)
 const LOG_TABS = ['clicks', 'postbacks'] as const
+
+const LOG_COLUMNS: ColumnDef[] = RECENT_CLICKS_COLUMNS_OPTIONS.map((o) => ({
+  id: o.value,
+  label: o.label,
+  align: o.value === 'latency' || o.value === 'revenue' ? 'right' : 'left',
+}))
+
+const DEFAULT_LOG_COLUMNS = [
+  'datetime',
+  'bot',
+  'country',
+  'ip',
+  'isp',
+  'device_type',
+  'os',
+  'browser',
+  'campaign',
+  'subid',
+  'revenue',
+  'destination',
+  'latency',
+]
 
 export function LogsPage() {
   const [viewMode, setViewMode] = useHashTab<'clicks' | 'postbacks'>('tab', 'clicks', LOG_TABS)
@@ -17,6 +52,10 @@ export function LogsPage() {
   const [postbacks, setPostbacks] = useState<any[]>([])
   const [selected, setSelected] = useState<ClickLogEntry | null>(null)
   const [liveConnected, setLiveConnected] = useState(false)
+  const [colsOpen, setColsOpen] = useState(false)
+  const [selectedCols, setSelectedCols] = useTableColumns('logs', DEFAULT_LOG_COLUMNS)
+
+  const colMap = new Map(LOG_COLUMNS.map((c) => [c.id, c]))
 
   const loadLogs = () => {
     if (viewMode === 'postbacks') {
@@ -56,6 +95,250 @@ export function LogsPage() {
     }
   }, [])
 
+  const renderLogCell = (col: string, entry: any) => {
+    const isAllowed = entry.verdict === 'allowed'
+    switch (col) {
+      case 'event_id':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">
+            {entry.id}
+          </td>
+        )
+      case 'datetime':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-slate-300 tabular-nums whitespace-nowrap">
+            {entry.time}
+          </td>
+        )
+      case 'campaign':
+        return (
+          <td key={col} className="py-2.5 px-3 font-medium text-slate-200 whitespace-nowrap">
+            {entry.campaign || '—'}
+          </td>
+        )
+      case 'flow':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap max-w-[180px] truncate">
+            {entry.stream || '—'}
+          </td>
+        )
+      case 'os':
+        return (
+          <td key={col} className="py-2.5 px-3 whitespace-nowrap">
+            <OSIcon value={entry.os} />
+          </td>
+        )
+      case 'browser':
+        return (
+          <td key={col} className="py-2.5 px-3 whitespace-nowrap">
+            <BrowserIcon value={entry.browser} />
+          </td>
+        )
+      case 'ip':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-slate-200 whitespace-nowrap">
+            {entry.ip}
+          </td>
+        )
+      case 'country':
+        return (
+          <td key={col} className="py-2.5 px-3 whitespace-nowrap">
+            <CountryBadge code={entry.country} />
+          </td>
+        )
+      case 'region':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            {fmt(entry.region)}
+          </td>
+        )
+      case 'city':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            {fmt(entry.city)}
+          </td>
+        )
+      case 'language':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
+            {fmt(entry.language)}
+          </td>
+        )
+      case 'device_type':
+        return (
+          <td key={col} className="py-2.5 px-3 whitespace-nowrap">
+            <DeviceIcon value={entry.device} />
+          </td>
+        )
+      case 'device_model':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+            {fmt(entry.deviceModel)}
+          </td>
+        )
+      case 'isp':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap max-w-[180px] truncate">
+            {fmt(entry.isp)}
+          </td>
+        )
+      case 'mobile_operator':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+            {fmt(entry.mobileOperator)}
+          </td>
+        )
+      case 'connection_type':
+        return (
+          <td key={col} className="py-2.5 px-3 whitespace-nowrap">
+            <ConnectionIcon value={entry.connectionType} />
+          </td>
+        )
+      case 'x_requested_with':
+        return (
+          <td key={col} className="py-2.5 px-3 whitespace-nowrap">
+            <XRWIcon value={entry.xRequestedWith} />
+          </td>
+        )
+      case 'bot':
+        return (
+          <td key={col} className="py-2.5 px-3 whitespace-nowrap">
+            {isAllowed ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#10B981]/12 text-[#10B981] text-[11.5px] font-medium">
+                <ShieldCheck className="w-3 h-3" />
+                Пропущен
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F59E0B]/12 text-[#F59E0B] text-[11.5px] font-medium">
+                <ShieldAlert className="w-3 h-3" />
+                {entry.verdict === 'bot' ? 'Бот' : entry.verdict === 'proxy' ? 'Прокси' : 'Клоака'}
+              </span>
+            )}
+          </td>
+        )
+      case 'verdict_reason':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap max-w-[200px] truncate">
+            {entry.verdictReason || '—'}
+          </td>
+        )
+      case 'proxy':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+            {entry.verdict === 'proxy' ? 'Да' : 'Нет'}
+          </td>
+        )
+      case 'destination':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-400 truncate max-w-[200px]">
+            {entry.destination || '—'}
+          </td>
+        )
+      case 'conversion': {
+        const hasConv = Number(entry.conversions ?? 0) > 0 || Boolean(entry.conversionStatus)
+        const st = String(entry.conversionStatus || '').toLowerCase()
+        return (
+          <td key={col} className="py-2.5 px-3 whitespace-nowrap">
+            {hasConv ? (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium ${
+                  st === 'rejected' || st === 'trash'
+                    ? 'bg-[#F43F5E]/12 text-[#FDA4AF]'
+                    : st === 'lead'
+                      ? 'bg-[#3B82F6]/15 text-[#60A5FA]'
+                      : 'bg-[#10B981]/15 text-[#34D399]'
+                }`}
+              >
+                {st === 'sale' || st === 'approved' || st === 'confirmed' || st === 'deposit'
+                  ? 'Продажа'
+                  : st === 'lead'
+                    ? 'Лид'
+                    : st === 'rejected'
+                      ? 'Отклон.'
+                      : `Конв. (${entry.conversions})`}
+              </span>
+            ) : (
+              <span className="text-slate-600">—</span>
+            )}
+          </td>
+        )
+      }
+      case 'revenue': {
+        const rev = Number(entry.revenue ?? 0)
+        return (
+          <td
+            key={col}
+            className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+              rev > 0 ? 'text-[#34D399] font-semibold' : 'text-slate-600'
+            }`}
+          >
+            {rev > 0 ? `+$${rev.toFixed(2)}` : '—'}
+          </td>
+        )
+      }
+      case 'subid':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-[#93C5FD] whitespace-nowrap max-w-[140px] truncate">
+            {entry.subId1 || '—'}
+          </td>
+        )
+      case 'sub_id_2':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
+            {entry.subId2 || '—'}
+          </td>
+        )
+      case 'sub_id_3':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
+            {entry.subId3 || '—'}
+          </td>
+        )
+      case 'sub_id_4':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
+            {entry.subId4 || '—'}
+          </td>
+        )
+      case 'sub_id_5':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
+            {entry.subId5 || '—'}
+          </td>
+        )
+      case 'keyword':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
+            {entry.keyword || '—'}
+          </td>
+        )
+      case 'referer':
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap max-w-[160px] truncate">
+            {entry.referer || '(пусто)'}
+          </td>
+        )
+      case 'user_agent':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[11.5px] text-slate-400 whitespace-nowrap max-w-[220px] truncate">
+            {entry.userAgent || '—'}
+          </td>
+        )
+      case 'latency':
+        return (
+          <td key={col} className="py-2.5 px-3 text-right font-mono text-[#10B981] tabular-nums whitespace-nowrap">
+            {Number(entry.latencyMs ?? 0).toFixed(2)} мс
+          </td>
+        )
+      default:
+        return (
+          <td key={col} className="py-2.5 px-3 text-slate-500">
+            —
+          </td>
+        )
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -87,7 +370,7 @@ export function LogsPage() {
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="IP, ISP, страна, кампания..."
+                  placeholder="IP, ISP, страна, Sub ID, кампания..."
                   className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[13px] text-white placeholder-slate-500 focus:outline-none"
                 />
               </div>
@@ -118,6 +401,17 @@ export function LogsPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {viewMode === 'clicks' && (
+            <button
+              type="button"
+              onClick={() => setColsOpen(true)}
+              title="Настроить колонки таблицы"
+              className="inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] leading-none text-slate-300 hover:text-white transition-colors cursor-pointer"
+            >
+              <Settings2 className="w-4 h-4 text-[#60A5FA]" />
+              <span className="hidden sm:inline leading-none">Колонки</span>
+            </button>
+          )}
           <button
             onClick={loadLogs}
             title="Обновить"
@@ -143,14 +437,14 @@ export function LogsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[12.5px]">
               <thead>
-                <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase">
-                  <th className="py-3 px-4">Время</th>
-                  <th className="py-3 px-3">Направление</th>
-                  <th className="py-3 px-3">SubID (Click ID)</th>
-                  <th className="py-3 px-3">Статус</th>
-                  <th className="py-3 px-3 text-right">Выплата</th>
-                  <th className="py-3 px-3">HTTP</th>
-                  <th className="py-3 px-4">URL</th>
+                <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
+                  <th className="py-3 px-4 whitespace-nowrap">Время</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Направление</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Click ID</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Статус</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">Выплата</th>
+                  <th className="py-3 px-3 whitespace-nowrap">HTTP</th>
+                  <th className="py-3 px-4 whitespace-nowrap">URL / Детали</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1E2638]/70 font-mono">
@@ -194,107 +488,60 @@ export function LogsPage() {
           </div>
         </div>
       ) : (
-      /* Full-Width Logs Table (click any row to open wide detailed modal) */
-      <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                <th className="py-3 px-4 whitespace-nowrap">Время</th>
-                <th className="py-3 px-3 whitespace-nowrap">Вердикт</th>
-                <th className="py-3 px-3 whitespace-nowrap">IP / Гео</th>
-                <th className="py-3 px-3 whitespace-nowrap">ISP / Провайдер</th>
-                <th className="py-3 px-3 whitespace-nowrap">Устройство / ОС</th>
-                <th className="py-3 px-3 whitespace-nowrap">Кампания / Поток</th>
-                <th className="py-3 px-3 whitespace-nowrap">Sub ID 1</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Доход</th>
-                <th className="py-3 px-3 whitespace-nowrap">Куда ушёл</th>
-                <th className="py-3 px-4 text-right whitespace-nowrap">Задержка</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1E2638]/70 text-[12.5px]">
-              {logs.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-10 text-center text-slate-500">
-                    Кликов пока нет — перейдите по трекинг-ссылке кампании
-                  </td>
+        <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
+                  {selectedCols.map((colId) => {
+                    const col = colMap.get(colId)
+                    if (!col) return null
+                    return (
+                      <th
+                        key={colId}
+                        className={`py-3 px-3 whitespace-nowrap ${
+                          col.align === 'right' ? 'text-right' : 'text-left'
+                        }`}
+                      >
+                        {col.label}
+                      </th>
+                    )
+                  })}
                 </tr>
-              ) : (
-                logs.map((entry) => {
-                  const isAllowed = entry.verdict === 'allowed'
-                  return (
+              </thead>
+              <tbody className="divide-y divide-[#1E2638]/70 text-[12.5px]">
+                {logs.length === 0 ? (
+                  <tr>
+                    <td colSpan={Math.max(selectedCols.length, 1)} className="py-10 text-center text-slate-500">
+                      Кликов пока нет — перейдите по трекинг-ссылке кампании
+                    </td>
+                  </tr>
+                ) : (
+                  logs.map((entry) => (
                     <tr
                       key={entry.id}
                       onClick={() => setSelected(entry)}
                       className="hover:bg-[#161C2C]/80 cursor-pointer transition-colors"
                     >
-                      <td className="py-3 px-4 font-mono text-slate-400 tabular-nums whitespace-nowrap">
-                        {entry.time}
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        {isAllowed ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#10B981]/12 text-[#10B981] text-[11.5px] font-medium">
-                            <ShieldCheck className="w-3 h-3" />
-                            Пропущен
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F59E0B]/12 text-[#F59E0B] text-[11.5px] font-medium">
-                            <ShieldAlert className="w-3 h-3" />
-                            {entry.verdict === 'bot' ? 'Бот' : entry.verdict === 'proxy' ? 'Прокси' : 'Клоака'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 font-mono text-slate-200 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
-                          <CountryBadge code={entry.country} />
-                          <span>{entry.ip}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-slate-400 whitespace-nowrap max-w-[180px] truncate">
-                        {fmt(entry.isp)}
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <DeviceIcon value={entry.device} />
-                          <OSIcon value={entry.os} />
-                          <BrowserIcon value={entry.browser} />
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <div className="text-slate-200 font-medium">{entry.campaign}</div>
-                        <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
-                          {entry.stream || '—'}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-[12px] text-[#93C5FD] whitespace-nowrap max-w-[140px] truncate">
-                        {entry.subId1 || '—'}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        {Number(entry.revenue ?? 0) > 0 ? (
-                          <span className="text-[#34D399] font-semibold">
-                            +${Number(entry.revenue).toFixed(2)}
-                          </span>
-                        ) : Number(entry.conversions ?? 0) > 0 ? (
-                          <span className="text-[#60A5FA]">Лид</span>
-                        ) : (
-                          <span className="text-slate-600">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-slate-400 truncate max-w-[200px]">
-                        {entry.destination || '—'}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono text-[#10B981] tabular-nums whitespace-nowrap">
-                        {Number(entry.latencyMs ?? 0).toFixed(2)} мс
-                      </td>
+                      {selectedCols.map((colId) => renderLogCell(colId, entry))}
                     </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
       )}
+
+      <ColumnsSelectorModal
+        open={colsOpen}
+        title="Выбор колонок — Логи кликов"
+        allColumns={LOG_COLUMNS}
+        selectedIds={selectedCols}
+        defaultIds={DEFAULT_LOG_COLUMNS}
+        onClose={() => setColsOpen(false)}
+        onApply={setSelectedCols}
+      />
 
       <ClickDetailsModal click={selected} onClose={() => setSelected(null)} />
     </div>

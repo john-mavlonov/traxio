@@ -2,10 +2,38 @@ import type { SelectOption } from '../components/ui/CustomSelect'
 
 export interface DashboardPreferences {
   metrics: string[]
+  funnelMetrics?: string[]
   topEntities: string[]
   topColumns: string[]
   recentClickColumns: string[]
 }
+
+export const DEFAULT_FUNNEL_METRICS: string[] = [
+  'clicks',
+  'unique',
+  'lp_views',
+  'lp_clicks',
+  'registrations',
+  'leads',
+  'sales',
+]
+
+export const FUNNEL_METRICS_OPTIONS: SelectOption[] = [
+  { value: 'clicks', label: 'Клики', sublabel: 'Clicks' },
+  { value: 'unique', label: 'Уники', sublabel: 'Unique' },
+  { value: 'allowed', label: 'Чистый трафик', sublabel: 'Allowed' },
+  { value: 'bots', label: 'Боты', sublabel: 'Bots' },
+  { value: 'proxies', label: 'Прокси / VPN', sublabel: 'Proxies' },
+  { value: 'empty_referrers', label: 'Пустой реферер', sublabel: 'Empty ref' },
+  { value: 'lp_views', label: 'LP Просмотры', sublabel: 'LP Views' },
+  { value: 'lp_clicks', label: 'LP Клики', sublabel: 'LP Clicks' },
+  { value: 'conversions', label: 'Конверсии (всего)', sublabel: 'Conv.' },
+  { value: 'registrations', label: 'Регистрации', sublabel: 'Regs' },
+  { value: 'leads', label: 'Лиды (холд)', sublabel: 'Leads' },
+  { value: 'sales', label: 'Продажи', sublabel: 'Sales' },
+  { value: 'deposits', label: 'Депозиты', sublabel: 'Deposits' },
+  { value: 'rejected', label: 'Отклонённые', sublabel: 'Rejected' },
+]
 
 export const DEFAULT_DASHBOARD_PREFS: DashboardPreferences = {
   metrics: [
@@ -18,6 +46,7 @@ export const DEFAULT_DASHBOARD_PREFS: DashboardPreferences = {
     'profit_confirmed',
     'roi_confirmed',
   ],
+  funnelMetrics: DEFAULT_FUNNEL_METRICS,
   topEntities: ['campaigns', 'landings', 'offers', 'sources'],
   topColumns: ['clicks', 'unique_clicks_campaign', 'conversions', 'revenue_confirmed', 'profit_confirmed', 'roi_confirmed'],
   recentClickColumns: ['event_id', 'datetime', 'campaign', 'os', 'browser', 'ip', 'country', 'bot', 'destination'],

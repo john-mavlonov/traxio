@@ -107,10 +107,28 @@ export function App() {
   const initialRoute = parseHashRoute()
   const [activeSection, setActiveSection] = useState<NavSection>(initialRoute.section)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [dateRange, setDateRange] = useState<DateRange>(() => {
+  const [dateRange, setDateRangeState] = useState<DateRange>(() => {
+    try {
+      const saved = localStorage.getItem('traxio_date_range_v1')
+      if (saved) {
+        const parsed = JSON.parse(saved) as DateRange
+        if (parsed && parsed.from && parsed.to) return parsed
+      }
+    } catch {
+      // ignore
+    }
     const t = todayISO()
     return { from: t, to: t, presetLabel: 'Сегодня' }
   })
+
+  const setDateRange = (next: DateRange) => {
+    setDateRangeState(next)
+    try {
+      localStorage.setItem('traxio_date_range_v1', JSON.stringify(next))
+    } catch {
+      // ignore
+    }
+  }
   const [searchOpen, setSearchOpen] = useState(false)
   const [createCampOpen, setCreateCampOpen] = useState(false)
 
@@ -199,22 +217,28 @@ export function App() {
 
   useEffect(() => {
     if (!authenticated || routeMode !== 'admin') return
+    api
+      .listCampaigns(dateRange.from, dateRange.to)
+      .then((list) => {
+        if (Array.isArray(list)) setCampaigns(list)
+      })
+      .catch(() => {})
     const timer = setInterval(() => {
       if (document.visibilityState !== 'visible') return
       api
-        .listCampaigns()
+        .listCampaigns(dateRange.from, dateRange.to)
         .then((list) => {
           if (Array.isArray(list)) setCampaigns(list)
         })
         .catch(() => {})
     }, 5000)
     return () => clearInterval(timer)
-  }, [authenticated, routeMode])
+  }, [authenticated, routeMode, dateRange.from, dateRange.to])
 
   const syncAll = () => {
     if (!getAuthToken()) return
     api
-      .listCampaigns()
+      .listCampaigns(dateRange.from, dateRange.to)
       .then((list) => setCampaigns(Array.isArray(list) ? list : []))
       .catch((e) => {
         if (e instanceof Error && e.message === 'UNAUTHORIZED') setAuthenticated(false)

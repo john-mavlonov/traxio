@@ -136,7 +136,13 @@ export const api = {
     }),
 
   // Campaigns & Streams
-  listCampaigns: () => request<Campaign[]>('/api/campaigns'),
+  listCampaigns: (from?: string, to?: string) => {
+    const qs = new URLSearchParams()
+    if (from) qs.set('from', from)
+    if (to) qs.set('to', to)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<Campaign[]>(`/api/campaigns${suffix}`)
+  },
   createCampaign: (payload: {
     name: string
     groupName?: string

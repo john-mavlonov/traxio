@@ -89,11 +89,30 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Optional date-range filter (from / to in YYYY-MM-DD, converted via configured system timezone)
+	fromStr := strings.TrimSpace(r.URL.Query().Get("from"))
+	toStr := strings.TrimSpace(r.URL.Query().Get("to"))
+	hasDateFilter := fromStr != "" || toStr != ""
+	var fromTS, toTS time.Time
+	if hasDateFilter {
+		fromTS, toTS = s.analytics.ParseDateBoundsForSystemTZ(ctx, fromStr, toStr)
+	}
+
 	// Enrich campaigns with ClickHouse click stats
-	chRows, err := s.store.CH.Query(ctx, `
+	chClickQuery := `
 		SELECT campaign_id, count(), countIf(is_unique_campaign = 1), countIf(is_bot = 1), sum(cost)
 		FROM traxio.clicks
-		GROUP BY campaign_id`)
+		GROUP BY campaign_id`
+	chClickArgs := []any{}
+	if hasDateFilter {
+		chClickQuery = `
+		SELECT campaign_id, count(), countIf(is_unique_campaign = 1), countIf(is_bot = 1), sum(cost)
+		FROM traxio.clicks
+		WHERE ts >= ? AND ts <= ?
+		GROUP BY campaign_id`
+		chClickArgs = []any{fromTS, toTS}
+	}
+	chRows, err := s.store.CH.Query(ctx, chClickQuery, chClickArgs...)
 	if err == nil {
 		defer chRows.Close()
 		for chRows.Next() {
@@ -115,10 +134,20 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Enrich campaigns with ClickHouse conversions
-	cvRows, err := s.store.CH.Query(ctx, `
-		SELECT campaign_id, count(), sumIf(payout, status IN ('sale', 'deposit'))
+	cvQuery := `
+		SELECT campaign_id, count(), sumIf(payout, status IN ('sale', 'approved', 'confirmed', 'deposit'))
 		FROM traxio.conversions
-		GROUP BY campaign_id`)
+		GROUP BY campaign_id`
+	cvArgs := []any{}
+	if hasDateFilter {
+		cvQuery = `
+		SELECT campaign_id, count(), sumIf(payout, status IN ('sale', 'approved', 'confirmed', 'deposit'))
+		FROM traxio.conversions
+		WHERE ts >= ? AND ts <= ?
+		GROUP BY campaign_id`
+		cvArgs = []any{fromTS, toTS}
+	}
+	cvRows, err := s.store.CH.Query(ctx, cvQuery, cvArgs...)
 	if err == nil {
 		defer cvRows.Close()
 		for cvRows.Next() {
@@ -150,11 +179,21 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 		rev    float64
 	}
 	stStats := map[string]*streamStat{}
-	stClickRows, err := s.store.CH.Query(ctx, `
+	stClickQuery := `
 		SELECT stream_id, count(), countIf(is_unique_stream = 1), sum(cost)
 		FROM traxio.clicks
 		WHERE stream_id != ''
-		GROUP BY stream_id`)
+		GROUP BY stream_id`
+	stClickArgs := []any{}
+	if hasDateFilter {
+		stClickQuery = `
+		SELECT stream_id, count(), countIf(is_unique_stream = 1), sum(cost)
+		FROM traxio.clicks
+		WHERE stream_id != '' AND ts >= ? AND ts <= ?
+		GROUP BY stream_id`
+		stClickArgs = []any{fromTS, toTS}
+	}
+	stClickRows, err := s.store.CH.Query(ctx, stClickQuery, stClickArgs...)
 	if err == nil {
 		defer stClickRows.Close()
 		for stClickRows.Next() {
@@ -166,12 +205,23 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	stConvRows, err := s.store.CH.Query(ctx, `
-		SELECT c.stream_id, count(), sumIf(v.payout, v.status IN ('sale', 'deposit'))
+	stConvQuery := `
+		SELECT c.stream_id, count(), sumIf(v.payout, v.status IN ('sale', 'approved', 'confirmed', 'deposit'))
 		FROM traxio.conversions v
 		INNER JOIN traxio.clicks c ON c.click_id = v.click_id
 		WHERE c.stream_id != ''
-		GROUP BY c.stream_id`)
+		GROUP BY c.stream_id`
+	stConvArgs := []any{}
+	if hasDateFilter {
+		stConvQuery = `
+		SELECT c.stream_id, count(), sumIf(v.payout, v.status IN ('sale', 'approved', 'confirmed', 'deposit'))
+		FROM traxio.conversions v
+		INNER JOIN traxio.clicks c ON c.click_id = v.click_id
+		WHERE c.stream_id != '' AND c.ts >= ? AND c.ts <= ?
+		GROUP BY c.stream_id`
+		stConvArgs = []any{fromTS, toTS}
+	}
+	stConvRows, err := s.store.CH.Query(ctx, stConvQuery, stConvArgs...)
 	if err == nil {
 		defer stConvRows.Close()
 		for stConvRows.Next() {

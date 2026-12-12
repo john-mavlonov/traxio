@@ -4,6 +4,8 @@ import { MultiSelect } from './ui/CustomSelect'
 import {
   ALL_METRICS_OPTIONS,
   DEFAULT_DASHBOARD_PREFS,
+  DEFAULT_FUNNEL_METRICS,
+  FUNNEL_METRICS_OPTIONS,
   RECENT_CLICKS_COLUMNS_OPTIONS,
   TOP_ENTITIES_OPTIONS,
   type DashboardPreferences,
@@ -75,6 +77,22 @@ export function DashboardPreferencesModal({
               options={ALL_METRICS_OPTIONS}
               onChange={(metrics) => setDraft({ ...draft, metrics })}
               placeholder="Выберите метрики для отображения..."
+            />
+          </div>
+
+          {/* Event Funnel */}
+          <div className="pt-3 border-t border-[#1E2638] space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-[13px] font-semibold text-white">Воронка событий (Event Funnel)</label>
+              <span className="text-[11.5px] font-mono text-slate-500">
+                Шагов: {(draft.funnelMetrics ?? DEFAULT_FUNNEL_METRICS).length}
+              </span>
+            </div>
+            <MultiSelect
+              values={draft.funnelMetrics ?? DEFAULT_FUNNEL_METRICS}
+              options={FUNNEL_METRICS_OPTIONS}
+              onChange={(funnelMetrics) => setDraft({ ...draft, funnelMetrics })}
+              placeholder="Очистите список, чтобы скрыть блок воронки..."
             />
           </div>
 

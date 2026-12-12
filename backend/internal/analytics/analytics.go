@@ -150,6 +150,12 @@ func (s *Service) GetSystemTimezone(ctx context.Context) (*time.Location, int, i
 	return time.FixedZone(raw, offSec), -offSec / 60, offSec, raw
 }
 
+// ParseDateBoundsForSystemTZ converts local YYYY-MM-DD bounds to UTC using the configured system timezone.
+func (s *Service) ParseDateBoundsForSystemTZ(ctx context.Context, fromStr, toStr string) (time.Time, time.Time) {
+	_, sysOffMin, _, _ := s.GetSystemTimezone(ctx)
+	return parseDateBounds(fromStr, toStr, sysOffMin)
+}
+
 func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr string, tzOffsetMin int, entities []string) (*DashboardResponse, error) {
 	_, sysOffMin, sysOffSec, _ := s.GetSystemTimezone(ctx)
 	from, to := parseDateBounds(fromStr, toStr, sysOffMin)

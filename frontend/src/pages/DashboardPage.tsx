@@ -13,6 +13,7 @@ import { Sliders, Megaphone, ShieldCheck, ShieldAlert, ArrowUpRight, RefreshCw, 
 import type { Campaign, ClickLogEntry } from '../types/traxio'
 import {
   ALL_METRICS_OPTIONS,
+  DEFAULT_FUNNEL_METRICS,
   RECENT_CLICKS_COLUMNS_OPTIONS,
   TOP_ENTITIES_OPTIONS,
   type DashboardPreferences,
@@ -437,71 +438,97 @@ export function DashboardPage({
         </div>
       )}
 
-      {/* Funnel Block (#21) */}
-      <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[14px] font-semibold text-white">Воронка событий</h2>
-          <span className="text-[11.5px] text-slate-500">От клика до подтверждённой продажи</span>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-          {[
-            { label: 'Клики', val: data.summary.clicks, pct: 100, color: 'bg-[#3B82F6]' },
-            {
-              label: 'Уники',
-              val: data.summary.unique,
-              pct: data.summary.clicks > 0 ? (data.summary.unique / data.summary.clicks) * 100 : 0,
-              color: 'bg-[#6366F1]',
-            },
-            {
-              label: 'LP Просмотры',
-              val: data.summary.lpViews,
-              pct: data.summary.unique > 0 ? (data.summary.lpViews / data.summary.unique) * 100 : 0,
-              color: 'bg-[#8B5CF6]',
-            },
-            {
-              label: 'LP Клики',
-              val: data.summary.lpClicks,
-              pct: data.summary.lpViews > 0 ? (data.summary.lpClicks / data.summary.lpViews) * 100 : 0,
-              color: 'bg-[#0EA5E9]',
-            },
-            {
-              label: 'Регистрации',
-              val: data.summary.registrations,
-              pct: data.summary.unique > 0 ? (data.summary.registrations / data.summary.unique) * 100 : 0,
-              color: 'bg-[#14B8A6]',
-            },
-            {
-              label: 'Лиды',
-              val: data.summary.leads,
-              pct: data.summary.unique > 0 ? (data.summary.leads / data.summary.unique) * 100 : 0,
-              color: 'bg-[#F59E0B]',
-            },
-            {
-              label: 'Продажи',
-              val: data.summary.sales + data.summary.deposits,
-              pct:
-                data.summary.unique > 0
-                  ? ((data.summary.sales + data.summary.deposits) / data.summary.unique) * 100
-                  : 0,
-              color: 'bg-[#10B981]',
-            },
-          ].map((step) => (
-            <div key={step.label} className="p-3 rounded-lg bg-[#0D121D] border border-[#1E2638] space-y-1.5">
-              <div className="text-[11px] text-slate-400 truncate">{step.label}</div>
-              <div className="text-[17px] font-bold font-mono tabular-nums text-white leading-none">
-                {fmtInt(step.val)}
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-[#1E2638] overflow-hidden">
-                <div
-                  className={`h-full rounded-full ${step.color}`}
-                  style={{ width: `${Math.min(100, Math.max(step.val > 0 ? 6 : 0, step.pct))}%` }}
-                />
-              </div>
-              <div className="text-[10.5px] font-mono text-slate-500">{step.pct.toFixed(1)}%</div>
+      {/* Configurable Funnel Block (#21) — hidden automatically when 0 steps selected */}
+      {(() => {
+        const activeFunnel = preferences.funnelMetrics ?? DEFAULT_FUNNEL_METRICS
+        if (activeFunnel.length === 0) return null
+        const s = data.summary
+        const baseClicks = Math.max(s.clicks, 1)
+        const baseUniq = Math.max(s.unique, 1)
+        const funnelCatalog: Record<string, { label: string; val: number; pct: number; color: string }> = {
+          clicks: { label: 'Клики', val: s.clicks, pct: s.clicks > 0 ? 100 : 0, color: 'bg-[#3B82F6]' },
+          unique: { label: 'Уники', val: s.unique, pct: s.clicks > 0 ? (s.unique / baseClicks) * 100 : 0, color: 'bg-[#6366F1]' },
+          allowed: {
+            label: 'Чистый трафик',
+            val: Math.max(s.clicks - s.bots, 0),
+            pct: s.clicks > 0 ? (Math.max(s.clicks - s.bots, 0) / baseClicks) * 100 : 0,
+            color: 'bg-[#10B981]',
+          },
+          bots: { label: 'Боты', val: s.bots, pct: s.clicks > 0 ? (s.bots / baseClicks) * 100 : 0, color: 'bg-[#F59E0B]' },
+          proxies: { label: 'Прокси / VPN', val: s.proxies, pct: s.clicks > 0 ? (s.proxies / baseClicks) * 100 : 0, color: 'bg-[#F97316]' },
+          empty_referrers: {
+            label: 'Пустой реферер',
+            val: s.emptyReferrers,
+            pct: s.clicks > 0 ? (s.emptyReferrers / baseClicks) * 100 : 0,
+            color: 'bg-slate-400',
+          },
+          lp_views: { label: 'LP Просмотры', val: s.lpViews, pct: s.unique > 0 ? (s.lpViews / baseUniq) * 100 : 0, color: 'bg-[#8B5CF6]' },
+          lp_clicks: {
+            label: 'LP Клики',
+            val: s.lpClicks,
+            pct: s.lpViews > 0 ? (s.lpClicks / s.lpViews) * 100 : 0,
+            color: 'bg-[#0EA5E9]',
+          },
+          conversions: {
+            label: 'Конверсии',
+            val: s.conversions,
+            pct: s.unique > 0 ? (s.conversions / baseUniq) * 100 : 0,
+            color: 'bg-[#22C55E]',
+          },
+          registrations: {
+            label: 'Регистрации',
+            val: s.registrations,
+            pct: s.unique > 0 ? (s.registrations / baseUniq) * 100 : 0,
+            color: 'bg-[#14B8A6]',
+          },
+          leads: { label: 'Лиды (холд)', val: s.leads, pct: s.unique > 0 ? (s.leads / baseUniq) * 100 : 0, color: 'bg-[#F59E0B]' },
+          sales: {
+            label: 'Продажи',
+            val: s.sales + s.deposits,
+            pct: s.unique > 0 ? ((s.sales + s.deposits) / baseUniq) * 100 : 0,
+            color: 'bg-[#10B981]',
+          },
+          deposits: {
+            label: 'Депозиты',
+            val: s.deposits,
+            pct: s.unique > 0 ? (s.deposits / baseUniq) * 100 : 0,
+            color: 'bg-[#059669]',
+          },
+          rejected: {
+            label: 'Отклонённые',
+            val: s.rejected,
+            pct: s.conversions > 0 ? (s.rejected / s.conversions) * 100 : 0,
+            color: 'bg-[#F43F5E]',
+          },
+        }
+        const steps = activeFunnel.map((k) => funnelCatalog[k]).filter(Boolean)
+        if (steps.length === 0) return null
+        return (
+          <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[14px] font-semibold text-white">Воронка событий</h2>
+              <span className="text-[11.5px] text-slate-500">Настраивается в «Настроить метрики»</span>
             </div>
-          ))}
-        </div>
-      </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              {steps.map((step) => (
+                <div key={step.label} className="p-3 rounded-lg bg-[#0D121D] border border-[#1E2638] space-y-1.5">
+                  <div className="text-[11px] text-slate-400 truncate">{step.label}</div>
+                  <div className="text-[17px] font-bold font-mono tabular-nums text-white leading-none">
+                    {fmtInt(step.val)}
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[#1E2638] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${step.color}`}
+                      style={{ width: `${Math.min(100, Math.max(step.val > 0 ? 6 : 0, step.pct))}%` }}
+                    />
+                  </div>
+                  <div className="text-[10.5px] font-mono text-slate-500">{step.pct.toFixed(1)}%</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Traffic & Cloaking Chart */}
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 sm:p-5">
