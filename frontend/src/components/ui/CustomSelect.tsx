@@ -7,10 +7,13 @@ function usePortalDropdown(
   open: boolean,
   minWidth = 200,
 ) {
-  const [style, setStyle] = useState<React.CSSProperties>({})
+  const [style, setStyle] = useState<React.CSSProperties | null>(null)
 
   useLayoutEffect(() => {
-    if (!open) return
+    if (!open) {
+      setStyle(null)
+      return
+    }
     const update = () => {
       const el = anchorRef.current
       if (!el) return
@@ -138,6 +141,7 @@ export function CustomSelect({
       </button>
 
       {open &&
+        portalStyle &&
         createPortal(
           <div
             ref={menuRef}
@@ -149,7 +153,7 @@ export function CustomSelect({
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
-                    autoFocus
+                    ref={(el) => el?.focus({ preventScroll: true })}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Поиск..."
@@ -398,6 +402,7 @@ export function MultiSelect({
       </div>
 
       {open &&
+        portalStyle &&
         createPortal(
           <div
             ref={menuRef}
@@ -408,7 +413,7 @@ export function MultiSelect({
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
-                autoFocus
+                ref={(el) => el?.focus({ preventScroll: true })}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Поиск по списку..."
