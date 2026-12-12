@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"io"
 	"log"
 	"net"
@@ -42,12 +43,22 @@ type DetectedContext struct {
 	BotReason      string
 }
 
+type geoCacheEntry struct {
+	country   string
+	region    string
+	city      string
+	isp       string
+	expiresAt time.Time
+}
+
 type Detector struct {
 	mu         sync.RWMutex
 	cityDB     *maxminddb.Reader
 	asnDB      *maxminddb.Reader
 	dcNetworks []*net.IPNet
 	BotDB      *DynamicBotDB
+	geoCacheMu sync.RWMutex
+	geoCache   map[string]geoCacheEntry
 }
 
 type geoCityRecord struct {
@@ -106,6 +117,9 @@ var datacenterISPKeywords = []string{
 	"cloudflare", "fastly", "imperva", "zscaler", "sucuri", "clouvider",
 	"m247", "datacamp", "packethub", "quadranet", "psychz", "colocrossing",
 	"frantech", "buyvm", "kamatera", "upcloud", "hostinger", "ionos",
+	"servers tech", "vdsina", "aeza", "firstbyte", "timeweb", "selectel",
+	"pq.hosting", "stark industries", "melbikomas", "serverius", "worldstream",
+	"datacenter", "hosting", "vps",
 	// Moderators & Ad Platforms
 	"meta platforms", "facebook", "bytedance", "tiktok", "snap inc", "pinterest",
 	// VPN & Proxy providers
@@ -122,7 +136,8 @@ var spyToolSignatures = []string{
 
 func NewDetector(cityPath, asnPath string) *Detector {
 	d := &Detector{
-		BotDB: NewDynamicBotDB(),
+		BotDB:    NewDynamicBotDB(),
+		geoCache: make(map[string]geoCacheEntry, 1024),
 	}
 	needCity := false
 	needASN := false
@@ -251,6 +266,12 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 	if cfCountry := strings.ToUpper(strings.TrimSpace(r.Header.Get("CF-IPCountry"))); len(cfCountry) == 2 && cfCountry != "XX" {
 		ctx.Country = cfCountry
 	}
+	if cfRegion := strings.TrimSpace(r.Header.Get("CF-Region")); cfRegion != "" {
+		ctx.Region = cfRegion
+	}
+	if cfCity := strings.TrimSpace(r.Header.Get("CF-IPCity")); cfCity != "" {
+		ctx.City = cfCity
+	}
 	if testCountry := strings.ToUpper(strings.TrimSpace(r.Header.Get("X-Traxio-Country"))); len(testCountry) == 2 {
 		ctx.Country = testCountry
 	}
@@ -288,6 +309,30 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 				}
 			}
 		}
+		// Fallback lookup (cached 12h in RAM) if GeoLite2 lacks City/Region for this public IP (e.g. VPS ranges)
+		if !parsedIP.IsPrivate() && !parsedIP.IsLoopback() && (ctx.City == UnknownValue || ctx.Region == UnknownValue) {
+			if fb, ok := d.lookupGeoFallback(ipStr); ok {
+				if ctx.Country == UnknownValue && fb.country != "" {
+					ctx.Country = fb.country
+				}
+				if ctx.Region == UnknownValue && fb.region != "" {
+					ctx.Region = fb.region
+				}
+				if ctx.City == UnknownValue && fb.city != "" {
+					ctx.City = fb.city
+				}
+				if ctx.ISP == UnknownValue && fb.isp != "" {
+					ctx.ISP = fb.isp
+					if op := detectMobileOperator(fb.isp); op != "" {
+						ctx.MobileOperator = op
+						if ctx.ConnectionType == UnknownValue {
+							ctx.ConnectionType = "Мобильный интернет"
+						}
+					}
+				}
+			}
+		}
+
 		for _, ipNet := range d.dcNetworks {
 			if ipNet.Contains(parsedIP) {
 				ctx.IsProxy = true
@@ -432,6 +477,57 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 	}
 
 	return ctx
+}
+
+func (d *Detector) lookupGeoFallback(ipStr string) (geoCacheEntry, bool) {
+	now := time.Now()
+	d.geoCacheMu.RLock()
+	if ent, ok := d.geoCache[ipStr]; ok && now.Before(ent.expiresAt) {
+		d.geoCacheMu.RUnlock()
+		return ent, true
+	}
+	d.geoCacheMu.RUnlock()
+
+	client := &http.Client{Timeout: 1200 * time.Millisecond}
+	resp, err := client.Get("https://ipwho.is/" + url.PathEscape(ipStr))
+	if err != nil {
+		return geoCacheEntry{}, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return geoCacheEntry{}, false
+	}
+	var payload struct {
+		Success     bool   `json:"success"`
+		CountryCode string `json:"country_code"`
+		Region      string `json:"region"`
+		City        string `json:"city"`
+		Connection  struct {
+			ISP string `json:"isp"`
+			Org string `json:"org"`
+		} `json:"connection"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&payload); err != nil || !payload.Success {
+		return geoCacheEntry{}, false
+	}
+	isp := strings.TrimSpace(payload.Connection.Org)
+	if isp == "" {
+		isp = strings.TrimSpace(payload.Connection.ISP)
+	}
+	ent := geoCacheEntry{
+		country:   strings.ToUpper(strings.TrimSpace(payload.CountryCode)),
+		region:    strings.TrimSpace(payload.Region),
+		city:      strings.TrimSpace(payload.City),
+		isp:       isp,
+		expiresAt: now.Add(12 * time.Hour),
+	}
+	d.geoCacheMu.Lock()
+	if len(d.geoCache) > 10000 {
+		d.geoCache = make(map[string]geoCacheEntry, 1024)
+	}
+	d.geoCache[ipStr] = ent
+	d.geoCacheMu.Unlock()
+	return ent, true
 }
 
 func extractClientIP(r *http.Request) string {

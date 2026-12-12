@@ -15,7 +15,7 @@ import (
 )
 
 // AppVersion is injected at build time via -ldflags="-X traxio/internal/api.AppVersion=v1.0.0"
-var AppVersion = "v1.0.4"
+var AppVersion = "v1.0.5"
 
 const DefaultUpdateRepoURL = "https://github.com/john-mavlonov/traxio"
 
@@ -237,9 +237,10 @@ func (s *Server) refreshUpdates(ctx context.Context) {
 		})
 	}
 
-	// Fallback to GitHub /tags if /releases is empty (e.g. tags pushed without formal Release)
+	// Fallback to GitHub /tags if /releases is empty — fetch real annotated tag / commit message & date
 	if len(out) == 0 && strings.Contains(apiURL, "/releases") {
-		tagsURL := strings.Replace(apiURL, "/releases", "/tags", 1)
+		apiBase := strings.Split(apiURL, "/releases")[0]
+		tagsURL := apiBase + "/tags?per_page=10"
 		if tReq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, tagsURL, nil); err == nil {
 			tReq.Header.Set("Accept", "application/vnd.github+json")
 			tReq.Header.Set("User-Agent", "TRAXIO-Updater/"+AppVersion)
@@ -249,7 +250,10 @@ func (s *Server) refreshUpdates(ctx context.Context) {
 			if tResp, err := http.DefaultClient.Do(tReq); err == nil {
 				if tResp.StatusCode == http.StatusOK {
 					var ghTags []struct {
-						Name string `json:"name"`
+						Name   string `json:"name"`
+						Commit struct {
+							SHA string `json:"sha"`
+						} `json:"commit"`
 					}
 					if json.NewDecoder(io.LimitReader(tResp.Body, 1<<20)).Decode(&ghTags) == nil {
 						repoClean := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(repoURL), "/"), ".git")
@@ -257,11 +261,16 @@ func (s *Server) refreshUpdates(ctx context.Context) {
 							if strings.TrimSpace(t.Name) == "" {
 								continue
 							}
+							body, pubAt := fetchGitHubTagDetails(reqCtx, apiBase, t.Name, t.Commit.SHA, token)
+							if body == "" {
+								body = "Тег " + t.Name + " в репозитории GitHub."
+							}
 							out = append(out, ReleaseInfo{
-								TagName: t.Name,
-								Name:    "TRAXIO " + t.Name,
-								Body:    "Тег " + t.Name + " в репозитории GitHub.",
-								HTMLURL: repoClean + "/releases/tag/" + t.Name,
+								TagName:     t.Name,
+								Name:        "TRAXIO " + t.Name,
+								Body:        body,
+								PublishedAt: pubAt,
+								HTMLURL:     repoClean + "/releases/tag/" + t.Name,
 							})
 						}
 					}
@@ -428,4 +437,69 @@ func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		"command":   cmd,
 		"message":   fmt.Sprintf("Запущен процесс %s до %s (создаётся бэкап БД, перезапуск ~5 сек)", action, tag),
 	})
+}
+
+func fetchGitHubTagDetails(ctx context.Context, apiBase, tagName, commitSHA, token string) (string, string) {
+	doGet := func(u string) ([]byte, bool) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, false
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("User-Agent", "TRAXIO-Updater/"+AppVersion)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, false
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, false
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+		return b, err == nil
+	}
+
+	// 1. Try annotated tag object first (/git/ref/tags/<tag> -> /git/tags/<sha>)
+	if raw, ok := doGet(apiBase + "/git/ref/tags/" + tagName); ok {
+		var ref struct {
+			Object struct {
+				Type string `json:"type"`
+				SHA  string `json:"sha"`
+			} `json:"object"`
+		}
+		if json.Unmarshal(raw, &ref) == nil && ref.Object.Type == "tag" && ref.Object.SHA != "" {
+			if tagRaw, ok := doGet(apiBase + "/git/tags/" + ref.Object.SHA); ok {
+				var tagObj struct {
+					Message string `json:"message"`
+					Tagger  struct {
+						Date string `json:"date"`
+					} `json:"tagger"`
+				}
+				if json.Unmarshal(tagRaw, &tagObj) == nil && strings.TrimSpace(tagObj.Message) != "" {
+					return strings.TrimSpace(tagObj.Message), tagObj.Tagger.Date
+				}
+			}
+		}
+	}
+
+	// 2. Fallback to commit message & date
+	if commitSHA != "" {
+		if cRaw, ok := doGet(apiBase + "/commits/" + commitSHA); ok {
+			var cObj struct {
+				Commit struct {
+					Message string `json:"message"`
+					Author  struct {
+						Date string `json:"date"`
+					} `json:"author"`
+				} `json:"commit"`
+			}
+			if json.Unmarshal(cRaw, &cObj) == nil {
+				return strings.TrimSpace(cObj.Commit.Message), cObj.Commit.Author.Date
+			}
+		}
+	}
+	return "", ""
 }

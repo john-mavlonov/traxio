@@ -203,6 +203,18 @@ func (s *Server) handleCaddyAsk(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
+	// Ignore browser Omnibox prefetch / prerender & HEAD probes so 1 real visit = 1 click (never 2!)
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	secPurpose := strings.ToLower(r.Header.Get("Sec-Purpose") + " " + r.Header.Get("Purpose") + " " + r.Header.Get("X-Moz"))
+	if strings.Contains(secPurpose, "prefetch") || strings.Contains(secPurpose, "prerender") {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	alias := chi.URLParam(r, "alias")
 	token := r.URL.Query().Get("token")
 	camp, snap := s.engine.ResolveCampaign(alias, token, r.Host)
@@ -212,6 +224,7 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
+	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 
 	// Execute routing result
 	if res.Landing != nil && (res.SchemaType == "landings_offers" || res.ActionType == "local_whitepage") {
