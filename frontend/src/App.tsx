@@ -64,8 +64,9 @@ const VALID_SECTIONS: NavSection[] = [
 
 function parseHashRoute(): { section: NavSection; campaignId: string | null; streamId: string | null } {
   const raw = window.location.hash.replace(/^#\/?/, '').trim()
-  if (!raw) return { section: 'dashboard', campaignId: null, streamId: null }
-  const parts = raw.split('/').filter(Boolean)
+  const pathOnly = raw.split('?')[0].trim()
+  if (!pathOnly) return { section: 'dashboard', campaignId: null, streamId: null }
+  const parts = pathOnly.split('/').filter(Boolean)
   const sec = VALID_SECTIONS.includes(parts[0] as NavSection) ? (parts[0] as NavSection) : 'dashboard'
   if (sec === 'campaigns' && parts[1]) {
     if (parts[2] === 'stream' && parts[3]) {
@@ -131,10 +132,16 @@ export function App() {
   const [editingStreamId, setEditingStreamId] = useState<string | null>(initialRoute.streamId)
   const [toasts, setToasts] = useState<ToastItem[]>([])
 
-  // Keep URL hash in sync with navigation so F5 reload & Back/Forward preserve exact page/campaign/stream
+  // Keep URL hash in sync with navigation so F5 reload & Back/Forward preserve exact page/campaign/stream/tab
   useEffect(() => {
     if (routeMode !== 'admin') return
-    const nextHash = buildHashRoute(activeSection, selectedCampaignId, editingStreamId)
+    const nextBase = buildHashRoute(activeSection, selectedCampaignId, editingStreamId)
+    const curHash = window.location.hash || ''
+    const qIdx = curHash.indexOf('?')
+    const curBase = qIdx === -1 ? curHash : curHash.slice(0, qIdx)
+    const curQuery = qIdx === -1 ? '' : curHash.slice(qIdx)
+    // Preserve ?tab=... when staying on the same route; clear query when navigating to another section
+    const nextHash = curBase === nextBase ? `${nextBase}${curQuery}` : nextBase
     if (window.location.hash !== nextHash) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash)
     }

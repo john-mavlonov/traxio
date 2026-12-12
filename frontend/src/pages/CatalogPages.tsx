@@ -19,6 +19,7 @@ import { api } from '../api/client'
 import { KEITARO_STAT_COLUMNS, renderKeitaroStatCell } from '../utils/keitaroColumns'
 import { UpdatesPanel } from '../components/UpdatesPanel'
 import { BotDBPanel } from '../components/BotDBPanel'
+import { useHashTab } from '../hooks/useHashTab'
 
 interface PageNotifyProps {
   onNotify?: (msg: string, type?: 'success' | 'error' | 'warning' | 'info') => void
@@ -1056,8 +1057,10 @@ const TTL_OPTIONS: SelectOption[] = [
   { value: '365', label: '365 дней' },
 ]
 
+const SETTINGS_TABS = ['general', 'botdb', 'updates'] as const
+
 export function SettingsPage({ onNotify }: PageNotifyProps) {
-  const [tab, setTab] = useState<'general' | 'botdb' | 'updates'>('general')
+  const [tab, setTab] = useHashTab<'general' | 'botdb' | 'updates'>('tab', 'general', SETTINGS_TABS)
   const [hasUpdateBadge, setHasUpdateBadge] = useState(false)
   const [timezone, setTimezone] = useState('UTC+3')
   const [ttl, setTtl] = useState('90')

@@ -3,11 +3,13 @@ import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw } from 'lucide-react
 import { api, getAuthToken } from '../api/client'
 import type { ClickLogEntry } from '../types/traxio'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
+import { useHashTab } from '../hooks/useHashTab'
 
 const fmt = (v?: string) => (!v || v === '__unknown__' ? 'Неизвестный' : v)
+const LOG_TABS = ['clicks', 'postbacks'] as const
 
 export function LogsPage() {
-  const [viewMode, setViewMode] = useState<'clicks' | 'postbacks'>('clicks')
+  const [viewMode, setViewMode] = useHashTab<'clicks' | 'postbacks'>('tab', 'clicks', LOG_TABS)
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'allowed' | 'blocked'>('all')
   const [search, setSearch] = useState('')
   const [logs, setLogs] = useState<ClickLogEntry[]>([])

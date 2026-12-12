@@ -28,6 +28,7 @@ import type {
 } from '../types/traxio'
 import { FILTER_CATALOG } from '../data/mockData'
 import { CustomSelect, MultiSelect, type SelectOption } from '../components/ui/CustomSelect'
+import { useHashTab } from '../hooks/useHashTab'
 
 interface StreamEditorPageProps {
   campaign: Campaign
@@ -104,7 +105,7 @@ export function StreamEditorPage({
   onSave,
 }: StreamEditorPageProps) {
   const [draft, setDraft] = useState<Stream>(() => structuredClone(stream))
-  const [activeTab, setActiveTab] = useState<EditorTab>('filters')
+  const [activeTab, setActiveTab] = useHashTab<EditorTab>('tab', 'filters', ['general', 'schema', 'filters'])
   const [filterSearch, setFilterSearch] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
