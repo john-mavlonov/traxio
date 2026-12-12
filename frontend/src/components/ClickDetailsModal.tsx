@@ -71,7 +71,7 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                 </button>
               </div>
               <div className="text-[11.5px] font-mono text-slate-500 mt-0.5">
-                Время: {click.ts ? String(click.ts).replace('T', ' ').slice(0, 19) : click.time} UTC · Задержка:{' '}
+                Время: {click.ts ? String(click.ts).replace('T', ' ').replace(/(\.\d+)?(Z|[+-]\d{2}:\d{2})$/, (_, _ms, tz) => (tz === 'Z' ? ' UTC' : ` ${tz}`)) : click.time} · Задержка:{' '}
                 <span className="text-[#10B981]">{Number(click.latencyMs ?? 0).toFixed(2)} мс</span>
               </div>
             </div>

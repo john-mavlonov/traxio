@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -107,8 +108,51 @@ func parseDateBounds(fromStr, toStr string, tzOffsetMin int) (time.Time, time.Ti
 	return from.Add(offset), to.Add(offset)
 }
 
+// GetSystemTimezone reads the configured report timezone from system_settings (e.g. "UTC+7", "UTC+3", "UTC-5").
+// Returns: Go *time.Location, JS-style offsetMin (-offsetSec/60 for parseDateBounds), offsetSec (+25200 for UTC+7), and label.
+func (s *Service) GetSystemTimezone(ctx context.Context) (*time.Location, int, int, string) {
+	raw := "UTC+3"
+	if s.store != nil && s.store.PG != nil {
+		var saved string
+		if err := s.store.PG.QueryRow(ctx, `SELECT setting_value FROM system_settings WHERE setting_key='timezone'`).Scan(&saved); err == nil && strings.TrimSpace(saved) != "" {
+			raw = strings.TrimSpace(saved)
+		}
+	}
+	// Support IANA timezone names if ever stored (e.g. "Asia/Almaty")
+	if !strings.HasPrefix(strings.ToUpper(raw), "UTC") && !strings.HasPrefix(strings.ToUpper(raw), "GMT") {
+		if loc, err := time.LoadLocation(raw); err == nil {
+			_, offSec := time.Now().In(loc).Zone()
+			return loc, -offSec / 60, offSec, raw
+		}
+	}
+	// Parse UTC+H, UTC-H, UTC+H:MM, UTC+0
+	up := strings.ToUpper(strings.TrimSpace(raw))
+	rest := strings.TrimPrefix(strings.TrimPrefix(up, "UTC"), "GMT")
+	rest = strings.TrimSpace(rest)
+	if rest == "" || rest == "0" || rest == "+0" || rest == "-0" {
+		return time.UTC, 0, 0, "UTC+0"
+	}
+	sign := 1
+	if strings.HasPrefix(rest, "-") {
+		sign = -1
+		rest = rest[1:]
+	} else if strings.HasPrefix(rest, "+") {
+		rest = rest[1:]
+	}
+	hours, mins := 0, 0
+	if parts := strings.SplitN(rest, ":", 2); len(parts) == 2 {
+		hours, _ = strconv.Atoi(parts[0])
+		mins, _ = strconv.Atoi(parts[1])
+	} else {
+		hours, _ = strconv.Atoi(rest)
+	}
+	offSec := sign * (hours*3600 + mins*60)
+	return time.FixedZone(raw, offSec), -offSec / 60, offSec, raw
+}
+
 func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr string, tzOffsetMin int, entities []string) (*DashboardResponse, error) {
-	from, to := parseDateBounds(fromStr, toStr, tzOffsetMin)
+	_, sysOffMin, sysOffSec, _ := s.GetSystemTimezone(ctx)
+	from, to := parseDateBounds(fromStr, toStr, sysOffMin)
 
 	where := "ts >= ? AND ts <= ?"
 	args := []any{from, to}
@@ -168,12 +212,13 @@ func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr s
 
 	// Hourly Chart
 	chartMap := map[int]TrafficPoint{}
+	chartArgs := append([]any{sysOffSec}, args...)
 	rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
-		SELECT toHour(ts) AS h, count(), countIf(is_bot = 1)
+		SELECT toHour(addSeconds(ts, ?)) AS h, count(), countIf(is_bot = 1)
 		FROM traxio.clicks
 		WHERE %s
 		GROUP BY h ORDER BY h
-	`, where), args...)
+	`, where), chartArgs...)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -275,10 +320,12 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 	}
 	if strings.TrimSpace(search) != "" {
 		like := "%" + strings.TrimSpace(search) + "%"
-		conds = append(conds, "(c.click_id ILIKE ? OR c.ip ILIKE ? OR c.campaign_name ILIKE ? OR c.isp ILIKE ? OR c.country ILIKE ? OR c.sub_id_1 ILIKE ? OR c.sub_id_2 ILIKE ? OR c.sub_id_3 ILIKE ? OR c.keyword ILIKE ?)")
-		args = append(args, like, like, like, like, like, like, like, like, like)
+		conds = append(conds, "(c.click_id ILIKE ? OR c.ip ILIKE ? OR c.campaign_name ILIKE ? OR c.isp ILIKE ? OR c.country ILIKE ? OR c.sub_id_1 ILIKE ? OR c.sub_id_2 ILIKE ? OR c.sub_id_3 ILIKE ? OR c.sub_id_4 ILIKE ? OR c.sub_id_5 ILIKE ? OR c.keyword ILIKE ?)")
+		args = append(args, like, like, like, like, like, like, like, like, like, like, like)
 	}
 	args = append(args, limit)
+
+	sysLoc, _, _, _ := s.GetSystemTimezone(ctx)
 
 	whereClause := strings.Join(conds, " AND ")
 	whereClause = strings.ReplaceAll(whereClause, "campaign_id =", "c.campaign_id =")
@@ -329,6 +376,7 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 			&ev.Verdict, &ev.VerdictReason, &ev.Destination, &ev.Cost, &ev.LatencyMs,
 			&ev.Conversions, &ev.Revenue, &ev.ConversionStatus,
 		); err == nil {
+			ev.Timestamp = ev.Timestamp.In(sysLoc)
 			ev.TimeStr = ev.Timestamp.Format("15:04:05")
 			out = append(out, ev)
 		}
@@ -373,7 +421,8 @@ var reportGroupCols = map[string]string{
 
 func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr string, tzOffsetMin int) ([]ReportRow, int64, error) {
 	start := time.Now()
-	from, to := parseDateBounds(fromStr, toStr, tzOffsetMin)
+	_, sysOffMin, _, _ := s.GetSystemTimezone(ctx)
+	from, to := parseDateBounds(fromStr, toStr, sysOffMin)
 
 	cols := []string{}
 	for _, g := range []string{g1, g2, g3} {

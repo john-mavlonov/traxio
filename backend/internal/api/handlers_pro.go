@@ -444,10 +444,12 @@ func (s *Server) handleListPostbackLogs(w http.ResponseWriter, r *http.Request) 
 		HTTPCode     int32     `json:"httpCode"`
 		ResponseBody string    `json:"responseBody"`
 	}
+	sysLoc, _, _, _ := s.analytics.GetSystemTimezone(r.Context())
 	out := []pbRow{}
 	for rows.Next() {
 		var row pbRow
 		if err := rows.Scan(&row.ID, &row.TS, &row.Direction, &row.ClickID, &row.CampaignID, &row.Status, &row.Payout, &row.URL, &row.HTTPCode, &row.ResponseBody); err == nil {
+			row.TS = row.TS.In(sysLoc)
 			row.Time = row.TS.Format("02.01 15:04:05")
 			out = append(out, row)
 		}
