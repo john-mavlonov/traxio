@@ -23,19 +23,23 @@ export function TraxioLogo({ collapsed = false, size = 'md' }: TraxioLogoProps) 
             <stop offset="55%" stopColor="#4F6EF7" />
             <stop offset="100%" stopColor="#6D5EF8" />
           </linearGradient>
+          <linearGradient id="traxioBodyGrad" x1="2" y1="6" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#F1F5F9" />
+            <stop offset="100%" stopColor="#CBD5E1" />
+          </linearGradient>
         </defs>
 
-        {/* Top dark slanted T-bar */}
-        <path d="M12 6H48V18H28L12 29V6Z" fill="#182032" />
-        <path d="M2 27L12 6H48V16H27L20 27H2Z" fill="#1B253A" />
+        {/* Top slanted T-bar (high-contrast silver-white for dark UI) */}
+        <path d="M12 6H48V18H28L12 29V6Z" fill="#CBD5E1" />
+        <path d="M2 27L12 6H48V16H27L20 27H2Z" fill="url(#traxioBodyGrad)" />
 
         {/* 3 rising analytics bars inside top T-bar */}
-        <rect x="19" y="17" width="4" height="6" rx="0.8" fill="#4F70F5" />
-        <rect x="25.5" y="13" width="4" height="10" rx="0.8" fill="#4F70F5" />
-        <rect x="32" y="9" width="4" height="14" rx="0.8" fill="#5A6CF6" />
+        <rect x="19" y="17" width="4" height="6" rx="0.8" fill="#2563EB" />
+        <rect x="25.5" y="13" width="4" height="10" rx="0.8" fill="#3B82F6" />
+        <rect x="32" y="9" width="4" height="14" rx="0.8" fill="#6366F1" />
 
-        {/* Dark bottom-right stem shadow */}
-        <path d="M27 38C27 33 32 29 38 25V44L27 54V38Z" fill="#1B253A" />
+        {/* Bottom-right T stem */}
+        <path d="M27 38C27 33 32 29 38 25V44L27 54V38Z" fill="url(#traxioBodyGrad)" />
 
         {/* Bright blue-to-violet rising arrow forming the T stem & curve */}
         <path
