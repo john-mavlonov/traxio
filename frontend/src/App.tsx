@@ -172,6 +172,20 @@ export function App() {
     })
   }, [pathname])
 
+  useEffect(() => {
+    if (!authenticated || routeMode !== 'admin') return
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      api
+        .listCampaigns()
+        .then((list) => {
+          if (Array.isArray(list)) setCampaigns(list)
+        })
+        .catch(() => {})
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [authenticated, routeMode])
+
   const syncAll = () => {
     if (!getAuthToken()) return
     api
@@ -524,6 +538,7 @@ export function App() {
               onDeleteStream={handleDeleteStream}
               onCloneStream={handleCloneStream}
               onReorderStreams={handleReorderStreams}
+              onRefresh={syncAll}
               onOpenReports={() => handleSelectSection('reports')}
             />
           )}

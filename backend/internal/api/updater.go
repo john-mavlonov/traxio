@@ -15,7 +15,7 @@ import (
 )
 
 // AppVersion is injected at build time via -ldflags="-X traxio/internal/api.AppVersion=v1.0.0"
-var AppVersion = "v1.0.2"
+var AppVersion = "v1.0.3"
 
 const DefaultUpdateRepoURL = "https://github.com/john-mavlonov/traxio"
 
@@ -96,6 +96,9 @@ func (s *Server) loadUpdateConfig(ctx context.Context) (repoURL string, autoChec
 		case "update_github_token":
 			token = strings.TrimSpace(v)
 		}
+	}
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
 	}
 	return
 }
@@ -232,6 +235,40 @@ func (s *Server) refreshUpdates(ctx context.Context) {
 			HTMLURL:     r.HTMLURL,
 			Prerelease:  r.Prerelease,
 		})
+	}
+
+	// Fallback to GitHub /tags if /releases is empty (e.g. tags pushed without formal Release)
+	if len(out) == 0 && strings.Contains(apiURL, "/releases") {
+		tagsURL := strings.Replace(apiURL, "/releases", "/tags", 1)
+		if tReq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, tagsURL, nil); err == nil {
+			tReq.Header.Set("Accept", "application/vnd.github+json")
+			tReq.Header.Set("User-Agent", "TRAXIO-Updater/"+AppVersion)
+			if token != "" {
+				tReq.Header.Set("Authorization", "Bearer "+token)
+			}
+			if tResp, err := http.DefaultClient.Do(tReq); err == nil {
+				if tResp.StatusCode == http.StatusOK {
+					var ghTags []struct {
+						Name string `json:"name"`
+					}
+					if json.NewDecoder(io.LimitReader(tResp.Body, 1<<20)).Decode(&ghTags) == nil {
+						repoClean := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(repoURL), "/"), ".git")
+						for _, t := range ghTags {
+							if strings.TrimSpace(t.Name) == "" {
+								continue
+							}
+							out = append(out, ReleaseInfo{
+								TagName: t.Name,
+								Name:    "TRAXIO " + t.Name,
+								Body:    "Тег " + t.Name + " в репозитории GitHub.",
+								HTMLURL: repoClean + "/releases/tag/" + t.Name,
+							})
+						}
+					}
+				}
+				tResp.Body.Close()
+			}
+		}
 	}
 
 	latest := AppVersion

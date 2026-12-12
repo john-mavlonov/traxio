@@ -91,6 +91,11 @@ var botUASignatures = []string{
 	"aiohttp", "go-http-client", "okhttp", "axios/", "node-fetch", "undici",
 	"java/", "apache-httpclient", "libwww", "scrapy", "postman", "insomnia", "httpie",
 	"ahrefs", "semrush", "mj12bot", "dotbot", "petalbot", "lighthouse", "gtmetrix",
+	"checkhost", "check-host", "uptimerobot", "pingdom", "statuscake", "site24x7",
+	"hetrixtools", "zabbix", "nagios", "datadog", "freshping", "hosttracker",
+	"betteruptime", "newrelic", "monitor", "scanner", "nikto", "nmap", "masscan",
+	"sqlmap", "nuclei", "zgrab", "censys", "shodan", "netcraft", "virustotal",
+	"urlscan", "phishtank", "safebrowsing",
 }
 
 var datacenterISPKeywords = []string{
@@ -350,11 +355,17 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		ctx.DeviceType = detectDeviceType(uaLower, ctx.OS)
 		ctx.DeviceModel = detectDeviceModel(ua, uaLower)
 
-		// Header anomaly / fingerprint checks for stealth bots
+		// Header anomaly / fingerprint checks for stealth bots & non-browser checkers
 		// Note: do NOT flag Chrome's normal Omnibox Sec-Purpose: prefetch as bot
 		if !ctx.IsBot {
 			secPurpose := strings.ToLower(r.Header.Get("Sec-Purpose") + " " + r.Header.Get("Purpose"))
-			if strings.Contains(secPurpose, "preview") {
+			if strings.Contains(uaLower, "http://") || strings.Contains(uaLower, "https://") {
+				ctx.IsBot = true
+				ctx.BotReason = "URL в User-Agent (бот / сервис проверки)"
+			} else if ctx.OS == UnknownValue && ctx.Browser == UnknownValue && ctx.DeviceType == UnknownValue {
+				ctx.IsBot = true
+				ctx.BotReason = "Небраузерный User-Agent (ОС, браузер и устройство не определены)"
+			} else if strings.Contains(secPurpose, "preview") {
 				ctx.IsBot = true
 				ctx.BotReason = "Превью-бот (Sec-Purpose: preview)"
 			} else if strings.Contains(uaLower, "mozilla/5.0") &&

@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Settings,
   FlaskConical,
+  RefreshCw,
 } from 'lucide-react'
 import type { Campaign, Stream, StreamType } from '../types/traxio'
 import { buildTrackingUrl } from '../utils/url'
@@ -43,6 +44,7 @@ interface CampaignDetailPageProps {
   onDeleteStream: (streamId: string) => void
   onCloneStream: (streamId: string) => void
   onReorderStreams: (streamIds: string[]) => void
+  onRefresh: () => void
   onOpenReports: () => void
 }
 
@@ -95,9 +97,11 @@ export function CampaignDetailPage({
   onDeleteStream,
   onCloneStream,
   onReorderStreams,
+  onRefresh,
   onOpenReports,
 }: CampaignDetailPageProps) {
   const [copied, setCopied] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [showIntegration, setShowIntegration] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showSimulator, setShowSimulator] = useState(false)
@@ -182,6 +186,19 @@ export function CampaignDetailPage({
               <ExternalLink className="w-4 h-4" />
             </a>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setRefreshing(true)
+              onRefresh()
+              setTimeout(() => setRefreshing(false), 600)
+            }}
+            title="Обновить статистику кликов"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#3B82F6]/60 text-slate-300 hover:text-white transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-[#60A5FA]' : ''}`} />
+          </button>
 
           <button
             onClick={() => setShowSimulator((v) => !v)}

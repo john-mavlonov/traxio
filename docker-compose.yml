@@ -78,6 +78,7 @@ services:
       STORAGE_DIR: "/app/storage"
       GEOIP_CITY_DB: "/app/storage/geoip/GeoLite2-City.mmdb"
       GEOIP_ASN_DB: "/app/storage/geoip/GeoLite2-ASN.mmdb"
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
     volumes:
       - traxio_storage:/app/storage
 
