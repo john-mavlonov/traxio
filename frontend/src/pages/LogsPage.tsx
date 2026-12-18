@@ -16,6 +16,7 @@ import {
   useTableColumns,
   type ColumnDef,
 } from '../components/ui/ColumnsSelectorModal'
+import { CopyableText } from '../components/ui/CopyableText'
 import { RECENT_CLICKS_COLUMNS_OPTIONS } from '../data/dashboardCatalog'
 import { useHashTab } from '../hooks/useHashTab'
 
@@ -47,6 +48,7 @@ const DEFAULT_LOG_COLUMNS = [
 export function LogsPage() {
   const [viewMode, setViewMode] = useHashTab<'clicks' | 'postbacks'>('tab', 'clicks', LOG_TABS)
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'allowed' | 'blocked'>('all')
+  const [quickFilter, setQuickFilter] = useState<'all' | 'clean' | 'bot' | 'proxy' | 'conv' | 'rev'>('all')
   const [search, setSearch] = useState('')
   const [logs, setLogs] = useState<ClickLogEntry[]>([])
   const [postbacks, setPostbacks] = useState<any[]>([])
@@ -100,8 +102,8 @@ export function LogsPage() {
     switch (col) {
       case 'event_id':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">
-            {entry.id}
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            <CopyableText text={String(entry.id ?? '')} maxWidthClass="max-w-[140px]" />
           </td>
         )
       case 'datetime':
@@ -136,8 +138,8 @@ export function LogsPage() {
         )
       case 'ip':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-slate-200 whitespace-nowrap">
-            {entry.ip}
+          <td key={col} className="py-2.5 px-3 text-slate-200 whitespace-nowrap">
+            <CopyableText text={String(entry.ip ?? '')} maxWidthClass="max-w-[140px]" />
           </td>
         )
       case 'country':
@@ -469,7 +471,9 @@ export function LogsPage() {
                           {pb.direction === 'in' ? 'Входящий' : 'Исходящий'}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-slate-200 whitespace-nowrap">{pb.clickId}</td>
+                      <td className="py-3 px-3 text-slate-200 whitespace-nowrap">
+                        <CopyableText text={String(pb.clickId ?? '')} maxWidthClass="max-w-[140px]" />
+                      </td>
                       <td className="py-3 px-3 text-[#10B981] whitespace-nowrap">{pb.status}</td>
                       <td className="py-3 px-3 text-right text-[#10B981] whitespace-nowrap">
                         ${Number(pb.payout ?? 0).toFixed(2)}
@@ -488,47 +492,114 @@ export function LogsPage() {
           </div>
         </div>
       ) : (
-        <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                  {selectedCols.map((colId) => {
-                    const col = colMap.get(colId)
-                    if (!col) return null
-                    return (
-                      <th
-                        key={colId}
-                        className={`py-3 px-3 whitespace-nowrap ${
-                          col.align === 'right' ? 'text-right' : 'text-left'
-                        }`}
-                      >
-                        {col.label}
-                      </th>
-                    )
-                  })}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#1E2638]/70 text-[12.5px]">
-                {logs.length === 0 ? (
-                  <tr>
-                    <td colSpan={Math.max(selectedCols.length, 1)} className="py-10 text-center text-slate-500">
-                      Кликов пока нет — перейдите по трекинг-ссылке кампании
-                    </td>
-                  </tr>
-                ) : (
-                  logs.map((entry) => (
-                    <tr
-                      key={entry.id}
-                      onClick={() => setSelected(entry)}
-                      className="hover:bg-[#161C2C]/80 cursor-pointer transition-colors"
+        <div className="space-y-3">
+          {/* Quick Filter Pills with live counts */}
+          {(() => {
+            const counts = {
+              all: logs.length,
+              clean: logs.filter((l: any) => l.verdict === 'allowed' && !l.isProxy).length,
+              bot: logs.filter((l: any) => l.verdict === 'bot' || l.verdict === 'blocked').length,
+              proxy: logs.filter((l: any) => l.isProxy || l.verdict === 'proxy').length,
+              conv: logs.filter((l: any) => Boolean(l.conversionStatus)).length,
+              rev: logs.filter((l: any) => Number(l.revenue) > 0).length,
+            }
+            const pills: { id: typeof quickFilter; label: string; count: number; accent: string }[] = [
+              { id: 'all', label: 'Все', count: counts.all, accent: 'bg-[#3B82F6]/15 border-[#3B82F6]/50 text-[#60A5FA]' },
+              { id: 'clean', label: 'Чистые', count: counts.clean, accent: 'bg-[#10B981]/15 border-[#10B981]/50 text-[#10B981]' },
+              { id: 'bot', label: 'Боты', count: counts.bot, accent: 'bg-[#F43F5E]/15 border-[#F43F5E]/50 text-[#FDA4AF]' },
+              { id: 'proxy', label: 'Прокси / VPN', count: counts.proxy, accent: 'bg-[#F59E0B]/15 border-[#F59E0B]/50 text-[#FBBF24]' },
+              { id: 'conv', label: 'С конверсией', count: counts.conv, accent: 'bg-[#10B981]/15 border-[#10B981]/50 text-[#34D399]' },
+              { id: 'rev', label: 'С доходом', count: counts.rev, accent: 'bg-[#10B981]/20 border-[#10B981]/60 text-[#34D399]' },
+            ]
+            return (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {pills.map((p) => {
+                  const active = quickFilter === p.id
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setQuickFilter(p.id)}
+                      className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[12px] whitespace-nowrap transition-colors shrink-0 cursor-pointer ${
+                        active
+                          ? `${p.accent} font-medium`
+                          : 'bg-[#111622] border-[#1E2638] text-slate-400 hover:text-slate-200 hover:border-[#2C3752]'
+                      }`}
                     >
-                      {selectedCols.map((colId) => renderLogCell(colId, entry))}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                      <span>{p.label}</span>
+                      <span className="font-mono text-[11px] opacity-75 tabular-nums">{p.count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })()}
+
+          <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
+                    {selectedCols.map((colId) => {
+                      const col = colMap.get(colId)
+                      if (!col) return null
+                      return (
+                        <th
+                          key={colId}
+                          className={`py-3 px-3 whitespace-nowrap ${
+                            col.align === 'right' ? 'text-right' : 'text-left'
+                          }`}
+                        >
+                          {col.label}
+                        </th>
+                      )
+                    })}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1E2638]/70 text-[12.5px]">
+                  {(() => {
+                    const visibleLogs = logs.filter((l: any) => {
+                      if (quickFilter === 'clean') return l.verdict === 'allowed' && !l.isProxy
+                      if (quickFilter === 'bot') return l.verdict === 'bot' || l.verdict === 'blocked'
+                      if (quickFilter === 'proxy') return Boolean(l.isProxy) || l.verdict === 'proxy'
+                      if (quickFilter === 'conv') return Boolean(l.conversionStatus)
+                      if (quickFilter === 'rev') return Number(l.revenue) > 0
+                      return true
+                    })
+                    if (visibleLogs.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={Math.max(selectedCols.length, 1)} className="py-10 text-center text-slate-500">
+                            {logs.length === 0
+                              ? 'Кликов пока нет — перейдите по трекинг-ссылке кампании'
+                              : 'Нет кликов, подходящих под выбранный фильтр'}
+                          </td>
+                        </tr>
+                      )
+                    }
+                    return visibleLogs.map((entry: any) => {
+                      const hasRevenue = Number(entry.revenue) > 0 || Boolean(entry.conversionStatus)
+                      const rowAccent = hasRevenue
+                        ? 'border-l-2 border-l-[#10B981]'
+                        : entry.verdict === 'bot' || entry.verdict === 'blocked'
+                          ? 'border-l-2 border-l-[#F43F5E]/70'
+                          : entry.isProxy || entry.verdict === 'proxy'
+                            ? 'border-l-2 border-l-[#F59E0B]/70'
+                            : 'border-l-2 border-l-transparent'
+                      return (
+                        <tr
+                          key={entry.id}
+                          onClick={() => setSelected(entry)}
+                          className={`hover:bg-[#161C2C]/80 cursor-pointer transition-colors ${rowAccent}`}
+                        >
+                          {selectedCols.map((colId) => renderLogCell(colId, entry))}
+                        </tr>
+                      )
+                    })
+                  })()}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

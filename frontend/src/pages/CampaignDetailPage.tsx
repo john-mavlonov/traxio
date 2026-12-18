@@ -500,67 +500,83 @@ export function CampaignDetailPage({
             </div>
 
             {editParams.length > 0 && (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {editParams.map((p, idx) => (
                   <div
                     key={`${p.key}-${idx}`}
-                    className="grid grid-cols-1 sm:grid-cols-[160px_1fr_1fr_1fr_36px] gap-2 items-center p-2.5 rounded-xl bg-[#0D121D] border border-[#1E2638]"
+                    className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[160px_1fr_1fr_1fr_36px] gap-2.5 items-end xl:items-center p-3 rounded-xl bg-[#0D121D] border border-[#1E2638]"
                   >
-                    <CustomSelect
-                      value={p.key}
-                      options={PARAM_SLOT_OPTIONS.filter(
-                        (o) => o.value === p.key || !editParams.some((other, oi) => oi !== idx && other.key === o.value),
-                      ).map((o) => ({ value: o.value, label: o.label }))}
-                      onChange={(val) =>
-                        setEditParams((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, key: val } : item)),
-                        )
-                      }
-                    />
-                    <input
-                      value={p.name}
-                      onChange={(e) =>
-                        setEditParams((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
-                        )
-                      }
-                      placeholder="Название (напр. Канал)"
-                      className="h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
-                    />
-                    <input
-                      value={p.param}
-                      onChange={(e) =>
-                        setEditParams((prev) =>
-                          prev.map((item, i) =>
-                            i === idx
-                              ? { ...item, param: e.target.value.replace(/[^a-zA-Z0-9_-]/g, '') }
-                              : item,
-                          ),
-                        )
-                      }
-                      spellCheck={false}
-                      placeholder="Параметр (напр. s1)"
-                      className="h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
-                    />
-                    <input
-                      value={p.placeholder}
-                      onChange={(e) =>
-                        setEditParams((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, placeholder: e.target.value } : item)),
-                        )
-                      }
-                      spellCheck={false}
-                      placeholder="Значение / {макрос}"
-                      className="h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setEditParams((prev) => prev.filter((_, i) => i !== idx))}
-                      title="Удалить параметр"
-                      className="h-9 w-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="min-w-0 space-y-1 xl:space-y-0">
+                      <span className="xl:hidden block text-[11px] text-slate-500">Слот</span>
+                      <CustomSelect
+                        value={p.key}
+                        options={PARAM_SLOT_OPTIONS.filter(
+                          (o) => o.value === p.key || !editParams.some((other, oi) => oi !== idx && other.key === o.value),
+                        ).map((o) => ({ value: o.value, label: o.label }))}
+                        onChange={(val) =>
+                          setEditParams((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, key: val } : item)),
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1 xl:space-y-0">
+                      <span className="xl:hidden block text-[11px] text-slate-500">Название</span>
+                      <input
+                        value={p.name}
+                        onChange={(e) =>
+                          setEditParams((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="Название (напр. Канал)"
+                        className="w-full min-w-0 h-10 sm:h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1 xl:space-y-0">
+                      <span className="xl:hidden block text-[11px] text-slate-500">URL-параметр</span>
+                      <input
+                        value={p.param}
+                        onChange={(e) =>
+                          setEditParams((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, param: e.target.value.replace(/[^a-zA-Z0-9_-]/g, '') }
+                                : item,
+                            ),
+                          )
+                        }
+                        spellCheck={false}
+                        placeholder="Параметр (напр. s1)"
+                        className="w-full min-w-0 h-10 sm:h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1 xl:space-y-0">
+                      <span className="xl:hidden block text-[11px] text-slate-500">Значение / макрос</span>
+                      <input
+                        value={p.placeholder}
+                        onChange={(e) =>
+                          setEditParams((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, placeholder: e.target.value } : item)),
+                          )
+                        }
+                        spellCheck={false}
+                        placeholder="Значение / {макрос}"
+                        className="w-full min-w-0 h-10 sm:h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex justify-end xl:justify-center sm:col-span-2 xl:col-span-1">
+                      <button
+                        type="button"
+                        aria-label="Удалить параметр"
+                        onClick={() => setEditParams((prev) => prev.filter((_, i) => i !== idx))}
+                        title="Удалить параметр"
+                        className="h-9 px-3 xl:px-0 xl:w-9 flex items-center justify-center gap-1.5 rounded-lg text-slate-400 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span className="xl:hidden text-[12px]">Удалить</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

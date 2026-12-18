@@ -397,9 +397,9 @@ export function DashboardPage({
         </div>
       </div>
 
-      {/* Dynamic KPI Metrics Grid */}
+      {/* Dynamic KPI Metrics Grid — responsive auto-fit for 320px..2560px */}
       {preferences.metrics.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
           {preferences.metrics.map((metricKey) => {
             const meta = metricLabelMap.get(metricKey)
             const val = computeMetricValue(metricKey, data.summary)
@@ -415,20 +415,24 @@ export function DashboardPage({
             return (
               <div
                 key={metricKey}
-                className="bg-[#111622] border border-[#1E2638] rounded-xl p-3.5 sm:p-4 hover:border-[#2C3752] transition-colors"
+                className="bg-[#111622] border border-[#1E2638] rounded-xl p-3.5 sm:p-4 hover:border-[#2C3752] transition-colors min-w-0"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] text-slate-400 font-medium truncate">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <span
+                    title={meta?.label ?? metricKey}
+                    className="text-[12px] text-slate-400 font-medium leading-snug line-clamp-2"
+                  >
                     {meta?.label ?? metricKey}
                   </span>
                   {meta?.sublabel && (
-                    <span className="hidden sm:inline text-[10px] font-mono text-slate-600 shrink-0">
+                    <span className="hidden sm:inline text-[10px] font-mono text-slate-600 shrink-0 mt-0.5">
                       {meta.sublabel}
                     </span>
                   )}
                 </div>
                 <div
-                  className={`mt-2 text-[22px] sm:text-[25px] font-bold tracking-tight tabular-nums leading-none ${colorClass}`}
+                  title={val.text}
+                  className={`mt-2 text-[19px] sm:text-[23px] font-bold tracking-tight tabular-nums leading-tight break-words ${colorClass}`}
                 >
                   {val.text}
                 </div>
@@ -505,15 +509,17 @@ export function DashboardPage({
         if (steps.length === 0) return null
         return (
           <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <h2 className="text-[14px] font-semibold text-white">Воронка событий</h2>
               <span className="text-[11.5px] text-slate-500">Настраивается в «Настроить метрики»</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-[repeat(auto-fit,minmax(132px,1fr))] gap-2.5">
               {steps.map((step) => (
-                <div key={step.label} className="p-3 rounded-lg bg-[#0D121D] border border-[#1E2638] space-y-1.5">
-                  <div className="text-[11px] text-slate-400 truncate">{step.label}</div>
-                  <div className="text-[17px] font-bold font-mono tabular-nums text-white leading-none">
+                <div key={step.label} className="p-3 rounded-lg bg-[#0D121D] border border-[#1E2638] space-y-1.5 min-w-0">
+                  <div title={step.label} className="text-[11.5px] text-slate-400 leading-snug line-clamp-2">
+                    {step.label}
+                  </div>
+                  <div className="text-[16px] sm:text-[17px] font-bold font-mono tabular-nums text-white leading-tight break-words">
                     {fmtInt(step.val)}
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-[#1E2638] overflow-hidden">
@@ -796,11 +802,20 @@ export function DashboardPage({
                     </td>
                   </tr>
                 ) : (
-                  data.recentClicks.map((log: any) => (
+                  data.recentClicks.map((log: any) => {
+                    const hasRevenue = Number(log.revenue) > 0 || Boolean(log.conversionStatus)
+                    const rowAccent = hasRevenue
+                      ? 'border-l-2 border-l-[#10B981]'
+                      : log.verdict === 'bot'
+                        ? 'border-l-2 border-l-[#F43F5E]/70'
+                        : log.verdict === 'proxy'
+                          ? 'border-l-2 border-l-[#F59E0B]/70'
+                          : 'border-l-2 border-l-transparent'
+                    return (
                     <tr
                       key={log.id}
                       onClick={() => setSelectedClick(log)}
-                      className="hover:bg-[#161C2C]/80 transition-colors cursor-pointer"
+                      className={`hover:bg-[#161C2C]/80 transition-colors cursor-pointer ${rowAccent}`}
                     >
                       {preferences.recentClickColumns.map((col) => {
                         const fmtVal = (v: string) => (v === '__unknown__' ? 'Неизвестный' : v || '—')
@@ -1046,7 +1061,8 @@ export function DashboardPage({
                         }
                       })}
                     </tr>
-                  ))
+                    )
+                  })
                 )}
               </tbody>
             </table>

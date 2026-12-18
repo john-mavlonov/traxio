@@ -204,7 +204,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                 <th
                   onClick={() => toggleSort('name')}
-                  className={`py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
+                  className={`sticky left-0 z-10 bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
                     sortCol === 'name' ? 'text-white' : 'hover:text-slate-200'
                   }`}
                 >
@@ -280,7 +280,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                     onClick={() => onOpenCampaign(c.id)}
                     className="hover:bg-[#161C2C]/70 transition-colors cursor-pointer group"
                   >
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="sticky left-0 z-10 bg-[#111622] group-hover:bg-[#161C2C] border-r border-[#1E2638]/70 py-3.5 px-4 whitespace-nowrap transition-colors">
                       <div className="flex items-center gap-2.5">
                         <span
                           className={`w-2 h-2 rounded-full shrink-0 ${

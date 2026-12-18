@@ -38,32 +38,34 @@ export function DashboardPreferencesModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#111622] border border-[#2C3752] rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] flex flex-col bg-[#111622] border-t sm:border border-[#2C3752] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1E2638]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#3B82F6]/15 text-[#60A5FA] flex items-center justify-center">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[#1E2638] shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#3B82F6]/15 text-[#60A5FA] flex items-center justify-center shrink-0">
               <Sliders className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-[15px] font-semibold text-white">Настройки дашборда</h2>
-              <p className="text-[11.5px] text-slate-400">
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-semibold text-white truncate">Настройки дашборда</h2>
+              <p className="text-[11.5px] text-slate-400 truncate">
                 Выберите метрики, топ-блоки, колонки и поля последних кликов
               </p>
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Закрыть настройки дашборда"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] transition-colors cursor-pointer"
+            className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-5">
           {/* Metrics */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">

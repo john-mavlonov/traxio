@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { X, Search, Check, RotateCcw, GripVertical, ArrowUp, ArrowDown } from 'lucide-react'
+import { isFinePointer } from '../../utils/scrollLock'
 
 export interface ColumnDef {
   id: string
@@ -108,36 +109,39 @@ export function ColumnsSelectorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-4"
+      className="fixed inset-0 z-[9000] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-xs p-0 sm:p-4 overscroll-contain"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
     >
       <div
-        className="w-full max-w-lg max-h-[88vh] flex flex-col bg-[#111622] border border-[#2C3752] rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-lg max-h-[92dvh] sm:max-h-[88dvh] flex flex-col bg-[#111622] border-t sm:border border-[#2C3752] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1E2638]">
-          <div>
-            <h2 className="text-[15px] font-semibold text-white">{title}</h2>
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[#1E2638] shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-white truncate">{title}</h2>
             <p className="text-[11.5px] text-slate-400">
               Выбрано колонок: {checkedSet.size} из {allColumns.length}
             </p>
           </div>
           <button
             type="button"
+            aria-label="Закрыть выбор колонок"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] transition-colors cursor-pointer"
+            className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Search + Select All */}
-        <div className="px-5 pt-3.5 pb-2.5 border-b border-[#1E2638] space-y-2.5">
+        <div className="px-4 sm:px-5 pt-3.5 pb-2.5 border-b border-[#1E2638] space-y-2.5 shrink-0">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
-              autoFocus
+              autoFocus={isFinePointer()}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Поиск колонки..."
@@ -164,7 +168,7 @@ export function ColumnsSelectorModal({
         </div>
 
         {/* Columns List */}
-        <div className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-2 space-y-0.5">
           {visibleIds.length === 0 ? (
             <div className="py-8 text-center text-[12.5px] text-slate-500">Колонки не найдены</div>
           ) : (
@@ -233,26 +237,28 @@ export function ColumnsSelectorModal({
 
                   {!q && (
                     <div
-                      className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100"
+                      className="flex items-center gap-1 opacity-90 sm:opacity-60 sm:group-hover:opacity-100 shrink-0"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
                         type="button"
                         disabled={idx === 0}
                         onClick={() => move(id, -1)}
+                        aria-label={`Поднять колонку ${col.label} выше`}
                         title="Поднять выше"
-                        className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#1E2638] disabled:opacity-25 cursor-pointer"
+                        className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] disabled:opacity-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
                       >
-                        <ArrowUp className="w-3.5 h-3.5" />
+                        <ArrowUp className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </button>
                       <button
                         type="button"
                         disabled={idx === visibleIds.length - 1}
                         onClick={() => move(id, 1)}
+                        aria-label={`Опустить колонку ${col.label} ниже`}
                         title="Опустить ниже"
-                        className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#1E2638] disabled:opacity-25 cursor-pointer"
+                        className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] disabled:opacity-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
                       >
-                        <ArrowDown className="w-3.5 h-3.5" />
+                        <ArrowDown className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </button>
                     </div>
                   )}
@@ -263,7 +269,7 @@ export function ColumnsSelectorModal({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-[#1E2638] bg-[#0D111A]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[#1E2638] bg-[#0D111A] shrink-0">
           <button
             type="button"
             onClick={restoreDefault}

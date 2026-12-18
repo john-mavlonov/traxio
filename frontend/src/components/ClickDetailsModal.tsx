@@ -151,11 +151,14 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 sm:p-5 overflow-hidden overscroll-none"
+      className="fixed inset-0 z-[9000] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-5 overflow-hidden overscroll-contain"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Детали клика"
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#111622] border border-[#2C3752] rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-4xl max-h-[94dvh] sm:max-h-[90dvh] flex flex-col bg-[#111622] border-t sm:border border-[#2C3752] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

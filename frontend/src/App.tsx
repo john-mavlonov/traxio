@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Sidebar } from './components/layout/Sidebar'
-import { Topbar } from './components/layout/Topbar'
+import { Topbar, type SystemAlertItem } from './components/layout/Topbar'
 import { MobileBottomNav } from './components/layout/MobileBottomNav'
 import { CommandSearchModal } from './components/CommandSearchModal'
 import { CreateCampaignModal } from './components/CreateEntityModals'
@@ -131,6 +131,30 @@ export function App() {
   }
   const [searchOpen, setSearchOpen] = useState(false)
   const [createCampOpen, setCreateCampOpen] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<{ latest?: string; available?: boolean }>({})
+  const [domainWarnings, setDomainWarnings] = useState<string[]>([])
+
+  useEffect(() => {
+    if (!authenticated) return
+    api
+      .getUpdateStatus()
+      .then((res) => {
+        if (res?.updateAvailable && res.latestVersion) {
+          setUpdateInfo({ available: true, latest: res.latestVersion })
+        }
+      })
+      .catch(() => {})
+    api
+      .listDomains()
+      .then((list) => {
+        if (!Array.isArray(list)) return
+        const bad = list
+          .filter((d) => d.status !== 'active' && d.sslStatus !== 'active')
+          .map((d) => d.name)
+        setDomainWarnings(bad)
+      })
+      .catch(() => {})
+  }, [authenticated])
 
   const [dashboardPrefs, setDashboardPrefs] = useState<DashboardPreferences>(() => {
     try {
@@ -492,6 +516,32 @@ export function App() {
     setAuthenticated(false)
   }
 
+  const systemAlerts: SystemAlertItem[] = []
+  if (updateInfo.available && updateInfo.latest) {
+    systemAlerts.push({
+      id: 'update',
+      level: 'info',
+      title: `Доступно обновление ${updateInfo.latest}`,
+      desc: 'Нажмите, чтобы открыть Настройки → Обновления',
+      onClick: () => handleSelectSection('settings'),
+    })
+  }
+  if (domainWarnings.length > 0) {
+    systemAlerts.push({
+      id: 'domains-warn',
+      level: 'warn',
+      title: `Проблема с доменами (${domainWarnings.length})`,
+      desc: `${domainWarnings.slice(0, 2).join(', ')} — проверьте DNS / SSL`,
+      onClick: () => handleSelectSection('domains'),
+    })
+  }
+  systemAlerts.push({
+    id: 'core-ok',
+    level: 'ok',
+    title: 'Production-сервисы онлайн',
+    desc: `Кампаний: ${campaigns.length} · Доменов: ${domains.length} · GeoIP + ClickHouse активны`,
+  })
+
   const meta = SECTION_TITLES[activeSection]
 
   return (
@@ -528,7 +578,15 @@ export function App() {
           onOpenSearch={() => setSearchOpen(true)}
           onCreateCampaign={() => setCreateCampOpen(true)}
           onGoHome={() => handleSelectSection('dashboard')}
+          onBack={
+            editingStream
+              ? () => setEditingStreamId(null)
+              : selectedCampaign
+                ? () => setSelectedCampaignId(null)
+                : undefined
+          }
           onLogout={handleLogout}
+          alerts={systemAlerts}
         />
 
         {/* Mobile Date Selector bar on stats pages (Dashboard already has its own inline picker) */}

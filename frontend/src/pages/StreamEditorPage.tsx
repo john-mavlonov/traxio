@@ -668,11 +668,11 @@ export function StreamEditorPage({
                   return (
                     <div
                       key={filter.id}
-                      className="flex flex-col md:flex-row md:items-center gap-3 px-3.5 sm:px-4 py-3 rounded-xl bg-[#0D121D] border border-[#1E2638] hover:border-[#2C3752] transition-colors"
+                      className="flex flex-col xl:flex-row xl:items-center gap-3 px-3.5 sm:px-4 py-3 rounded-xl bg-[#0D121D] border border-[#1E2638] hover:border-[#2C3752] transition-colors"
                     >
-                      {/* Top mobile row: Label + Mode + Delete */}
-                      <div className="flex items-center justify-between md:contents gap-2">
-                        <div className="flex items-center gap-2.5 md:w-44 shrink-0 min-w-0">
+                      {/* Top mobile/tablet row: Label + Mode + Delete */}
+                      <div className="flex items-center justify-between xl:contents gap-2">
+                        <div className="flex items-center gap-2.5 xl:w-44 shrink-0 min-w-0">
                           <Icon className="w-4 h-4 text-slate-400 shrink-0" />
                           <span className="text-[13.5px] font-medium text-slate-100 truncate">
                             {filter.label}
@@ -682,8 +682,9 @@ export function StreamEditorPage({
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0A0D14] border border-[#1E2638]">
                             <button
+                              type="button"
                               onClick={() => updateFilter(filter.id, { mode: 'accept' })}
-                              className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
+                              className={`px-3 py-1.5 xl:py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
                                 filter.mode === 'accept'
                                   ? 'bg-[#10B981] text-[#052E16]'
                                   : 'text-slate-400 hover:text-slate-200'
@@ -692,8 +693,9 @@ export function StreamEditorPage({
                               Да
                             </button>
                             <button
+                              type="button"
                               onClick={() => updateFilter(filter.id, { mode: 'reject' })}
-                              className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
+                              className={`px-3 py-1.5 xl:py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
                                 filter.mode === 'reject'
                                   ? 'bg-[#F43F5E] text-white'
                                   : 'text-slate-400 hover:text-slate-200'
@@ -704,9 +706,11 @@ export function StreamEditorPage({
                           </div>
 
                           <button
+                            type="button"
+                            aria-label="Удалить фильтр"
                             onClick={() => removeFilter(filter.id)}
                             title="Удалить фильтр"
-                            className="md:hidden p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer"
+                            className="xl:hidden w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -716,7 +720,7 @@ export function StreamEditorPage({
                       {/* Value Area */}
                       <div className="flex-1 min-w-0">
                         {BOOLEAN_ONLY_FILTERS.has(filter.key) ? (
-                          <div className="hidden md:block" />
+                          <div className="hidden xl:block" />
                         ) : filter.key === 'uniqueness' ? (
                           <CustomSelect
                             value={
@@ -755,9 +759,11 @@ export function StreamEditorPage({
 
                       {/* Desktop Remove */}
                       <button
+                        type="button"
+                        aria-label="Удалить фильтр"
                         onClick={() => removeFilter(filter.id)}
                         title="Удалить фильтр"
-                        className="hidden md:flex p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 transition-colors cursor-pointer shrink-0"
+                        className="hidden xl:flex p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 transition-colors cursor-pointer shrink-0"
                       >
                         <X className="w-4 h-4" />
                       </button>
