@@ -19,6 +19,10 @@
   --color-accent-rose: #F43F5E;
 }
 
+:root {
+  --bottom-nav-h: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
 @layer base {
   html,
   body {
@@ -26,6 +30,7 @@
     color: #F1F5F9;
     font-family: var(--font-sans);
     color-scheme: dark;
+    overflow-x: clip;
   }
 
   * {
@@ -39,6 +44,26 @@
   .font-mono {
     font-variant-ligatures: none;
     font-feature-settings: "liga" 0, "calt" 0, "dlig" 0;
+  }
+
+  /* Prevent iOS Safari auto-zoom on input focus (< 16px triggers viewport zoom) */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

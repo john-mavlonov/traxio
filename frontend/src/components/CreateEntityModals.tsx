@@ -1,39 +1,25 @@
 import { useEffect, useState } from 'react'
-import { X, Upload } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import { CustomSelect } from './ui/CustomSelect'
 import { NumberInput } from './ui/NumberInput'
+import { DialogShell } from './ui/DialogShell'
+import { isFinePointer } from '../utils/scrollLock'
 
-interface ModalShellProps {
+function ModalShell({
+  open,
+  title,
+  onClose,
+  children,
+}: {
   open: boolean
   title: string
   onClose: () => void
   children: React.ReactNode
-}
-
-function ModalShell({ open, title, onClose, children }: ModalShellProps) {
-  if (!open) return null
+}) {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg bg-[#111622] border border-[#2C3752] rounded-2xl shadow-2xl overflow-visible"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1E2638] rounded-t-2xl">
-          <h3 className="text-[15px] font-semibold text-white">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-5 overflow-visible">{children}</div>
-      </div>
-    </div>
+    <DialogShell open={open} title={title} onClose={onClose} maxWidthClass="max-w-lg">
+      {children}
+    </DialogShell>
   )
 }
 
@@ -89,7 +75,7 @@ export function CreateCampaignModal({
           <div className="space-y-1.5">
             <label className="text-slate-400">Название кампании</label>
             <input
-              autoFocus
+              autoFocus={isFinePointer()}
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -224,7 +210,7 @@ export function UploadLandingModal({
         <div className="space-y-1.5">
           <label className="text-slate-400">Название лендинга</label>
           <input
-            autoFocus
+            autoFocus={isFinePointer()}
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -374,7 +360,7 @@ export function CreateOfferModal({
         <div className="space-y-1.5">
           <label className="text-slate-400">Название оффера</label>
           <input
-            autoFocus
+            autoFocus={isFinePointer()}
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -495,7 +481,7 @@ export function CreateNetworkModal({
         <div className="space-y-1.5">
           <label className="text-slate-400">Название партнёрки</label>
           <input
-            autoFocus
+            autoFocus={isFinePointer()}
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -579,7 +565,7 @@ export function CreateSourceModal({
         <div className="space-y-1.5">
           <label className="text-slate-400">Название источника</label>
           <input
-            autoFocus
+            autoFocus={isFinePointer()}
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -651,7 +637,7 @@ export function CreateDomainModal({
         <div className="space-y-1.5">
           <label className="text-slate-400">Доменное имя</label>
           <input
-            autoFocus
+            autoFocus={isFinePointer()}
             required
             disabled={submitting}
             value={domain}

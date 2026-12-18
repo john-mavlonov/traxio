@@ -8,6 +8,7 @@ import {
 } from '../components/ui/ColumnsSelectorModal'
 import { CustomSelect } from '../components/ui/CustomSelect'
 import { NumberInput } from '../components/ui/NumberInput'
+import { DialogShell } from '../components/ui/DialogShell'
 import { buildTrackingUrl } from '../utils/url'
 import { KEITARO_STAT_COLUMNS, getKeitaroStatNumeric, renderKeitaroStatCell } from '../utils/keitaroColumns'
 import { api } from '../api/client'
@@ -351,65 +352,59 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
         onApply={setSelectedCols}
       />
 
-      {costModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
-          onClick={() => setCostModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-md bg-[#111622] border border-[#2C3752] rounded-2xl shadow-2xl p-5 space-y-4 overflow-visible"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-[15px] font-semibold text-white">Обновить расходы (Update Costs)</h3>
-            <form onSubmit={handleSaveCosts} className="space-y-3.5 text-[13px]">
-              <div className="space-y-1">
-                <label className="text-slate-400">Кампания</label>
-                <CustomSelect
-                  value={costCampId}
-                  options={campaigns.map((c) => ({ value: c.id, label: c.name }))}
-                  onChange={setCostCampId}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-slate-400">Сумма расхода</label>
-                  <NumberInput
-                    value={Number(costAmount) || 0}
-                    onChange={(val) => setCostAmount(String(val))}
-                    min={0}
-                    step={5}
-                    prefix="$"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-slate-400">Sub ID 1 (опц.)</label>
-                  <input
-                    value={costSub1}
-                    onChange={(e) => setCostSub1(e.target.value)}
-                    placeholder="Все клики"
-                    className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setCostModalOpen(false)}
-                  className="h-9 px-4 rounded-lg bg-[#0D121D] border border-[#1E2638] text-slate-300 cursor-pointer"
-                >
-                  Отмена
-                </button>
-                <button
-                  type="submit"
-                  className="h-9 px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium cursor-pointer"
-                >
-                  Обновить расход
-                </button>
-              </div>
-            </form>
+      <DialogShell
+        open={costModalOpen}
+        title="Обновить расходы (Update Costs)"
+        onClose={() => setCostModalOpen(false)}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveCosts} className="space-y-3.5 text-[13px]">
+          <div className="space-y-1">
+            <label className="text-slate-400">Кампания</label>
+            <CustomSelect
+              value={costCampId}
+              options={campaigns.map((c) => ({ value: c.id, label: c.name }))}
+              onChange={setCostCampId}
+            />
           </div>
-        </div>
-      )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-slate-400">Сумма расхода</label>
+              <NumberInput
+                value={Number(costAmount) || 0}
+                onChange={(val) => setCostAmount(String(val))}
+                min={0}
+                step={5}
+                prefix="$"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-slate-400">Sub ID 1 (опц.)</label>
+              <input
+                value={costSub1}
+                onChange={(e) => setCostSub1(e.target.value)}
+                placeholder="Все клики"
+                className="w-full h-10 sm:h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-white focus:outline-none"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCostModalOpen(false)}
+              className="h-10 sm:h-9 px-4 rounded-lg bg-[#0D121D] border border-[#1E2638] text-slate-300 cursor-pointer"
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              className="h-10 sm:h-9 px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium cursor-pointer"
+            >
+              Обновить расход
+            </button>
+          </div>
+        </form>
+      </DialogShell>
     </div>
   )
 }

@@ -25,7 +25,7 @@ import { DEFAULT_DASHBOARD_PREFS, type DashboardPreferences } from './data/dashb
 import { DEFAULT_FILTER_DICTIONARIES } from './data/filterDictionaries'
 import { api, getAuthToken, setAuthToken } from './api/client'
 import { ROUTE_STORAGE_KEY } from './hooks/useHashTab'
-import type { DateRange } from './components/ui/DateRangePicker'
+import { DateRangePicker, type DateRange } from './components/ui/DateRangePicker'
 import type { SelectOption } from './components/ui/CustomSelect'
 import type { Campaign, NavSection, Stream } from './types/traxio'
 
@@ -531,7 +531,18 @@ export function App() {
           onLogout={handleLogout}
         />
 
-        <main className="flex-1 px-3.5 py-4 sm:p-6 pb-24 lg:pb-8 max-w-[1600px] w-full mx-auto">
+        {/* Mobile Date Selector bar on stats pages (Dashboard already has its own inline picker) */}
+        {!editingStream &&
+          activeSection !== 'dashboard' &&
+          activeSection !== 'domains' &&
+          activeSection !== 'settings' && (
+            <div className="md:hidden px-3.5 pt-3 pb-0.5 flex items-center justify-between gap-2">
+              <span className="text-[11.5px] text-slate-500 font-medium">Период:</span>
+              <DateRangePicker value={dateRange} onChange={setDateRange} />
+            </div>
+          )}
+
+        <main className="flex-1 px-3.5 py-4 sm:p-6 pb-[calc(var(--bottom-nav-h)+16px)] lg:pb-8 max-w-[1600px] w-full mx-auto">
           {activeSection === 'dashboard' && (
             <DashboardPage
               campaigns={campaigns}

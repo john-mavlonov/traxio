@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Search, X, Plus } from 'lucide-react'
+import { isFinePointer } from '../../utils/scrollLock'
 
 function usePortalDropdown(
   anchorRef: React.RefObject<HTMLElement | null>,
@@ -18,25 +19,38 @@ function usePortalDropdown(
       const el = anchorRef.current
       if (!el) return
       const rect = el.getBoundingClientRect()
-      const width = Math.max(rect.width, minWidth)
-      const left = Math.min(rect.left, Math.max(8, window.innerWidth - width - 8))
-      const spaceBelow = window.innerHeight - rect.bottom
-      const spaceAbove = rect.top
-      const openUp = spaceBelow < 260 && spaceAbove > spaceBelow
+      const vv = window.visualViewport
+      const vpW = vv ? vv.width : window.innerWidth
+      const vpH = vv ? vv.height : window.innerHeight
+      const vpTop = vv ? vv.offsetTop : 0
+      const vpBottom = vpTop + vpH
+      const margin = 8
+
+      const width = Math.min(Math.max(rect.width, minWidth), Math.max(180, vpW - margin * 2))
+      const left = Math.max(margin, Math.min(rect.left, vpW - width - margin))
+
+      const spaceBelow = Math.max(0, vpBottom - rect.bottom - margin)
+      const spaceAbove = Math.max(0, rect.top - vpTop - margin)
+      const openUp = spaceBelow < 240 && spaceAbove > spaceBelow
+      const available = openUp ? spaceAbove : spaceBelow
+      const maxHeight = Math.max(140, Math.min(360, available - 6))
+
       if (openUp) {
         setStyle({
           position: 'fixed',
           left,
-          bottom: window.innerHeight - rect.top + 6,
+          bottom: Math.max(margin, window.innerHeight - rect.top + 6),
           width,
+          maxHeight,
           zIndex: 9999,
         })
       } else {
         setStyle({
           position: 'fixed',
           left,
-          top: rect.bottom + 6,
+          top: Math.max(margin, rect.bottom + 6),
           width,
+          maxHeight,
           zIndex: 9999,
         })
       }
@@ -44,9 +58,13 @@ function usePortalDropdown(
     update()
     window.addEventListener('scroll', update, true)
     window.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('scroll', update)
     return () => {
       window.removeEventListener('scroll', update, true)
       window.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('scroll', update)
     }
   }, [anchorRef, open, minWidth])
 
@@ -146,24 +164,26 @@ export function CustomSelect({
           <div
             ref={menuRef}
             style={portalStyle}
-            className="bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+            className="flex flex-col bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl overflow-hidden overscroll-contain animate-in fade-in zoom-in-95 duration-100"
           >
             {searchable && (
-              <div className="p-2 border-b border-[#1E2638]">
+              <div className="p-2 border-b border-[#1E2638] shrink-0">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
-                    ref={(el) => el?.focus({ preventScroll: true })}
+                    ref={(el) => {
+                      if (el && isFinePointer()) el.focus({ preventScroll: true })
+                    }}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Поиск..."
-                    className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                    className="w-full h-9 sm:h-8 pl-8 pr-2.5 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
-            <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-1.5 space-y-0.5">
               {filtered.length === 0 ? (
                 <div className="px-3 py-3 text-center text-[12px] text-slate-500">Ничего не найдено</div>
               ) : (
@@ -407,22 +427,24 @@ export function MultiSelect({
           <div
             ref={menuRef}
             style={portalStyle}
-            className="bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl overflow-hidden"
+            className="flex flex-col bg-[#0D111A] border border-[#2C3752] rounded-xl shadow-2xl overflow-hidden overscroll-contain"
           >
-          <div className="p-2 border-b border-[#1E2638]">
+          <div className="p-2 border-b border-[#1E2638] shrink-0">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
-                ref={(el) => el?.focus({ preventScroll: true })}
+                ref={(el) => {
+                  if (el && isFinePointer()) el.focus({ preventScroll: true })
+                }}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Поиск по списку..."
-                className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                className="w-full h-9 sm:h-8 pl-8 pr-2.5 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
               />
             </div>
           </div>
 
-          <div className={`${maxHeightClass} overflow-y-auto p-1.5 space-y-0.5`}>
+          <div className={`flex-1 min-h-0 ${maxHeightClass} overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
             {filtered.length === 0 ? (
               <div className="px-3 py-3 text-center text-[12px] text-slate-500">
                 Совпадений нет
@@ -471,7 +493,7 @@ export function MultiSelect({
           </div>
 
           {allowCustomAdd && (
-            <div className="border-t border-[#1E2638] p-2 bg-[#0A0D14]/70">
+            <div className="border-t border-[#1E2638] p-2 bg-[#0A0D14]/70 shrink-0">
               {!addingCustom ? (
                 <button
                   type="button"

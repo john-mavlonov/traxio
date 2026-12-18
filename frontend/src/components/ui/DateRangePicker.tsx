@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { lockBodyScroll } from '../../utils/scrollLock'
 
 export interface DateRange {
   from: string
@@ -10,6 +12,8 @@ export interface DateRange {
 interface DateRangePickerProps {
   value: DateRange
   onChange: (next: DateRange) => void
+  className?: string
+  fullWidth?: boolean
 }
 
 const MONTHS_RU = [
@@ -34,11 +38,15 @@ function formatRuShort(iso: string): string {
   return `${d}.${m}.${y}`
 }
 
-export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
+export function DateRangePicker({ value, onChange, className = '', fullWidth = false }: DateRangePickerProps) {
   const [open, setOpen] = useState(false)
   const [draftFrom, setDraftFrom] = useState(value.from)
   const [draftTo, setDraftTo] = useState(value.to)
   const [pickingEnd, setPickingEnd] = useState(false)
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  )
+  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | null>(null)
 
   const initialDate = useMemo(() => {
     const p = new Date(value.to + 'T00:00:00')
@@ -47,7 +55,8 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
 
   const [viewYear, setViewYear] = useState(initialDate.getFullYear())
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth())
-  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (open) {
@@ -62,20 +71,101 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
     }
   }, [open, value.from, value.to])
 
+  // Lock body scroll on mobile bottom sheet
   useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
+    if (!open || !isMobile) return
+    return lockBodyScroll()
+  }, [open, isMobile])
+
+  // Viewport-aware positioning on desktop + responsive mobile switch
+  useLayoutEffect(() => {
+    if (!open) {
+      setPopoverStyle(null)
+      return
+    }
+    const update = () => {
+      const vv = window.visualViewport
+      const vpW = vv ? vv.width : window.innerWidth
+      const vpH = vv ? vv.height : window.innerHeight
+      const mobile = vpW < 640
+      setIsMobile(mobile)
+      if (mobile) {
+        setPopoverStyle(null)
+        return
+      }
+      const el = triggerRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const margin = 8
+      const width = Math.min(324, Math.max(260, vpW - margin * 2))
+
+      // Prefer right-aligning to trigger if it fits, otherwise left-align, always clamped inside viewport
+      let left = rect.right - width
+      if (left < margin) {
+        left = rect.left
+      }
+      left = Math.max(margin, Math.min(left, vpW - width - margin))
+
+      const spaceBelow = vpH - rect.bottom - margin
+      const spaceAbove = rect.top - margin
+      const estimatedHeight = 430
+      const openUp = spaceBelow < Math.min(estimatedHeight, 340) && spaceAbove > spaceBelow
+
+      if (openUp) {
+        const maxHeight = Math.max(220, Math.min(520, spaceAbove - 6))
+        setPopoverStyle({
+          position: 'fixed',
+          left,
+          bottom: window.innerHeight - rect.top + 8,
+          width,
+          maxHeight,
+          zIndex: 9999,
+        })
+      } else {
+        const maxHeight = Math.max(220, Math.min(520, spaceBelow - 6))
+        setPopoverStyle({
+          position: 'fixed',
+          left,
+          top: rect.bottom + 8,
+          width,
+          maxHeight,
+          zIndex: 9999,
+        })
+      }
+    }
+
+    update()
+    window.addEventListener('scroll', update, true)
+    window.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('scroll', update)
+    return () => {
+      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('scroll', update)
+    }
+  }, [open])
+
+  // Close on outside click & Escape
+  useEffect(() => {
+    if (!open) return
+    const onDocMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (triggerRef.current?.contains(target)) return
+      if (panelRef.current?.contains(target)) return
+      setOpen(false)
     }
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
     }
-    document.addEventListener('mousedown', onDocClick)
+    document.addEventListener('mousedown', onDocMouseDown)
     document.addEventListener('keydown', onEsc)
     return () => {
-      document.removeEventListener('mousedown', onDocClick)
+      document.removeEventListener('mousedown', onDocMouseDown)
       document.removeEventListener('keydown', onEsc)
     }
-  }, [])
+  }, [open])
 
   const presets = useMemo(() => {
     const today = new Date()
@@ -153,139 +243,196 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
   const display =
     value.from === value.to ? formatRuShort(value.from) : `${formatRuShort(value.from)} — ${formatRuShort(value.to)}`
 
+  const calendarBody = (
+    <div className="space-y-3">
+      {/* Quick Presets */}
+      <div className="flex flex-wrap gap-1.5">
+        {presets.map((p) => {
+          const active = draftFrom === p.from && draftTo === p.to
+          return (
+            <button
+              key={p.label}
+              type="button"
+              onClick={() => {
+                onChange({ from: p.from, to: p.to, presetLabel: p.label })
+                setOpen(false)
+              }}
+              className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-[12px] sm:text-[11.5px] font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#3B82F6] text-white'
+                  : 'bg-[#111622] border border-[#1E2638] text-slate-300 hover:border-[#3B82F6]/50 hover:text-white'
+              }`}
+            >
+              {p.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Selected Range Banner */}
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#111622] border border-[#1E2638] text-[12px]">
+        <span className="text-slate-500 shrink-0">Выбрано:</span>
+        <span className="font-mono text-[#93C5FD] tabular-nums font-medium truncate">
+          {formatRuShort(draftFrom)} — {formatRuShort(draftTo)}
+        </span>
+      </div>
+
+      {/* Month Header */}
+      <div className="flex items-center justify-between pt-1 border-t border-[#1E2638]">
+        <button
+          type="button"
+          onClick={prevMonth}
+          aria-label="Предыдущий месяц"
+          className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-[#161C2C] transition-colors cursor-pointer"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="text-[13px] font-semibold text-white">
+          {MONTHS_RU[viewMonth]} {viewYear}
+        </span>
+        <button
+          type="button"
+          onClick={nextMonth}
+          aria-label="Следующий месяц"
+          className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-[#161C2C] transition-colors cursor-pointer"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Weekday Labels */}
+      <div className="grid grid-cols-7 text-center text-[11px] font-medium text-slate-500">
+        {WEEKDAYS_RU.map((wd) => (
+          <div key={wd} className="py-1">
+            {wd}
+          </div>
+        ))}
+      </div>
+
+      {/* Calendar Grid */}
+      <div className="grid grid-cols-7 gap-y-1 text-center text-[12.5px] sm:text-[12px] font-mono tabular-nums">
+        {calendarDays.map((cell) => {
+          const isStart = cell.iso === draftFrom
+          const isEnd = cell.iso === draftTo
+          const inRange = cell.iso > draftFrom && cell.iso < draftTo
+          const isToday = cell.iso === todayStr
+
+          return (
+            <button
+              key={cell.iso}
+              type="button"
+              onClick={() => handleDayClick(cell.iso)}
+              className={`h-10 sm:h-8 w-full flex items-center justify-center transition-colors cursor-pointer ${
+                isStart || isEnd
+                  ? 'bg-[#3B82F6] text-white font-semibold rounded-lg shadow-[0_0_10px_rgba(59,130,246,0.35)]'
+                  : inRange
+                    ? 'bg-[#3B82F6]/20 text-[#93C5FD]'
+                    : cell.inMonth
+                      ? 'text-slate-200 hover:bg-[#161C2C] rounded-lg'
+                      : 'text-slate-600 hover:bg-[#161C2C]/60 rounded-lg'
+              } ${isToday && !isStart && !isEnd ? 'ring-1 ring-[#3B82F6]/60 rounded-lg' : ''}`}
+            >
+              {cell.day}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Footer */}
+      <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-[#1E2638]">
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="inline-flex items-center justify-center h-10 sm:h-8 px-3.5 sm:px-3 rounded-lg text-[13px] sm:text-[12px] leading-none text-slate-400 hover:text-white cursor-pointer"
+        >
+          Отмена
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onChange({ from: draftFrom, to: draftTo })
+            setOpen(false)
+          }}
+          className="inline-flex items-center justify-center h-10 sm:h-8 px-5 sm:px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-[13px] sm:text-[12px] leading-none font-medium text-white cursor-pointer"
+        >
+          Применить
+        </button>
+      </div>
+    </div>
+  )
+
   return (
-    <div ref={rootRef} className="relative">
+    <div className={`relative ${fullWidth ? 'w-full' : ''} ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
+        aria-label="Выбрать период дат"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`h-9 px-3 rounded-lg bg-[#111622] border text-[12.5px] flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+        className={`${fullWidth ? 'w-full justify-between' : ''} h-9 px-3 rounded-lg bg-[#111622] border text-[12.5px] flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
           open
             ? 'border-[#3B82F6] ring-2 ring-[#3B82F6]/15 text-white'
             : 'border-[#1E2638] hover:border-[#2C3752] text-slate-200'
         }`}
       >
-        <Calendar className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
-        <span className="font-mono text-[12px] tabular-nums leading-none">{display}</span>
+        <span className="flex items-center gap-2 min-w-0">
+          <Calendar className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
+          <span className="font-mono text-[12px] tabular-nums leading-none truncate">{display}</span>
+        </span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform ${open ? 'rotate-180 text-[#60A5FA]' : ''}`}
+          className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180 text-[#60A5FA]' : ''}`}
         />
       </button>
 
-      {open && (
-        <div className="absolute right-0 mt-2 w-[304px] sm:w-[324px] z-50 bg-[#0D111A] border border-[#2C3752] rounded-2xl shadow-2xl p-3.5 space-y-3">
-          {/* Quick Presets */}
-          <div className="flex flex-wrap gap-1.5">
-            {presets.map((p) => {
-              const active = draftFrom === p.from && draftTo === p.to
-              return (
-                <button
-                  key={p.label}
-                  type="button"
-                  onClick={() => {
-                    onChange({ from: p.from, to: p.to, presetLabel: p.label })
-                    setOpen(false)
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#3B82F6] text-white'
-                      : 'bg-[#111622] border border-[#1E2638] text-slate-300 hover:border-[#3B82F6]/50 hover:text-white'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              )
-            })}
-          </div>
-
-          {/* Selected Range Banner (placed right under presets, full width) */}
-          <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#111622] border border-[#1E2638] text-[12px]">
-            <span className="text-slate-500">Выбрано:</span>
-            <span className="font-mono text-[#93C5FD] tabular-nums font-medium">
-              {formatRuShort(draftFrom)} — {formatRuShort(draftTo)}
-            </span>
-          </div>
-
-          {/* Month Header */}
-          <div className="flex items-center justify-between pt-1 border-t border-[#1E2638]">
-            <button
-              type="button"
-              onClick={prevMonth}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161C2C] transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="text-[13px] font-semibold text-white">
-              {MONTHS_RU[viewMonth]} {viewYear}
-            </span>
-            <button
-              type="button"
-              onClick={nextMonth}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161C2C] transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Weekday Labels */}
-          <div className="grid grid-cols-7 text-center text-[11px] font-medium text-slate-500">
-            {WEEKDAYS_RU.map((wd) => (
-              <div key={wd} className="py-1">
-                {wd}
-              </div>
-            ))}
-          </div>
-
-          {/* Calendar Grid */}
-          <div className="grid grid-cols-7 gap-y-1 text-center text-[12px] font-mono tabular-nums">
-            {calendarDays.map((cell) => {
-              const isStart = cell.iso === draftFrom
-              const isEnd = cell.iso === draftTo
-              const inRange = cell.iso > draftFrom && cell.iso < draftTo
-              const isToday = cell.iso === todayStr
-
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  onClick={() => handleDayClick(cell.iso)}
-                  className={`h-8 w-full flex items-center justify-center transition-colors cursor-pointer ${
-                    isStart || isEnd
-                      ? 'bg-[#3B82F6] text-white font-semibold rounded-lg shadow-[0_0_10px_rgba(59,130,246,0.35)]'
-                      : inRange
-                        ? 'bg-[#3B82F6]/20 text-[#93C5FD]'
-                        : cell.inMonth
-                          ? 'text-slate-200 hover:bg-[#161C2C] rounded-lg'
-                          : 'text-slate-600 hover:bg-[#161C2C]/60 rounded-lg'
-                  } ${isToday && !isStart && !isEnd ? 'ring-1 ring-[#3B82F6]/60 rounded-lg' : ''}`}
-                >
-                  {cell.day}
-                </button>
-              )
-            })}
-          </div>
-
-          {/* Footer */}
-          <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-[#1E2638]">
-            <button
-              type="button"
+      {open &&
+        createPortal(
+          isMobile ? (
+            <div
+              className="fixed inset-0 z-[9999] flex flex-col justify-end bg-black/65 backdrop-blur-xs"
               onClick={() => setOpen(false)}
-              className="inline-flex items-center justify-center h-8 px-3 rounded-lg text-[12px] leading-none text-slate-400 hover:text-white cursor-pointer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Выбор периода дат"
             >
-              Отмена
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onChange({ from: draftFrom, to: draftTo })
-                setOpen(false)
-              }}
-              className="inline-flex items-center justify-center h-8 px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-[12px] leading-none font-medium text-white cursor-pointer"
-            >
-              Применить
-            </button>
-          </div>
-        </div>
-      )}
+              <div
+                ref={panelRef}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-h-[88dvh] flex flex-col bg-[#0D111A] border-t border-[#2C3752] rounded-t-2xl shadow-2xl overscroll-contain"
+              >
+                <div className="flex items-center justify-between px-4 pt-3 pb-2.5 border-b border-[#1E2638] shrink-0">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-[#60A5FA]" />
+                    <span className="text-[14px] font-semibold text-white">Выбор периода</span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Закрыть календарь"
+                    onClick={() => setOpen(false)}
+                    className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain min-h-0">
+                  {calendarBody}
+                </div>
+              </div>
+            </div>
+          ) : (
+            popoverStyle && (
+              <div
+                ref={panelRef}
+                style={popoverStyle}
+                role="dialog"
+                aria-label="Выбор периода дат"
+                className="bg-[#0D111A] border border-[#2C3752] rounded-2xl shadow-2xl p-3.5 overflow-y-auto overscroll-contain"
+              >
+                {calendarBody}
+              </div>
+            )
+          ),
+          document.body,
+        )}
     </div>
   )
 }
