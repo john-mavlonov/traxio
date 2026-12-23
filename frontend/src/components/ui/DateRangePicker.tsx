@@ -19,7 +19,69 @@ export interface DateRange {
   presetKey?: DatePresetKey
 }
 
-export function buildDatePreset(key: Exclude<DatePresetKey, 'custom'>, now = new Date()): DateRange {
+const SYSTEM_TZ_STORAGE_KEY = 'traxio_system_tz'
+const SYSTEM_TZ_EVENT = 'traxio:tz-changed'
+
+export function getSystemTimeZone(): string {
+  try {
+    return localStorage.getItem(SYSTEM_TZ_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function setSystemTimeZone(tz: string): void {
+  const clean = (tz || '').trim()
+  if (!clean) return
+  try {
+    const prev = localStorage.getItem(SYSTEM_TZ_STORAGE_KEY)
+    localStorage.setItem(SYSTEM_TZ_STORAGE_KEY, clean)
+    if (prev !== clean && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(SYSTEM_TZ_EVENT, { detail: clean }))
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Returns a local-midnight Date representing "today" in the configured system timezone
+ * (supports UTC+3, UTC+0, UTC-5, UTC, and IANA zones like Europe/Moscow).
+ */
+export function getTodayInSystemTimezone(tz?: string): Date {
+  const raw = (tz ?? getSystemTimeZone()).trim()
+  const now = new Date()
+  if (!raw) return now
+  const m = raw.match(/^(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?$/i)
+  if (m) {
+    const sign = m[1] === '-' ? -1 : 1
+    const hours = parseInt(m[2], 10)
+    const mins = m[3] ? parseInt(m[3], 10) : 0
+    const shifted = new Date(now.getTime() + sign * (hours * 60 + mins) * 60_000)
+    return new Date(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate())
+  }
+  if (/^(?:UTC|GMT)$/i.test(raw)) {
+    return new Date(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  }
+  try {
+    const iso = new Intl.DateTimeFormat('en-CA', {
+      timeZone: raw,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now)
+    const [y, mo, d] = iso.split('-').map(Number)
+    if (y && mo && d) return new Date(y, mo - 1, d)
+  } catch {
+    // fallback to local time
+  }
+  return now
+}
+
+export function buildDatePreset(
+  key: Exclude<DatePresetKey, 'custom'>,
+  now: Date = getTodayInSystemTimezone(),
+): DateRange {
   const today = new Date(now)
   const yesterday = addDays(today, -1)
   const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1)
@@ -46,10 +108,11 @@ export function buildDatePreset(key: Exclude<DatePresetKey, 'custom'>, now = new
  * on reload so users always land on fresh "Сегодня" stats even days later,
  * while preserving exact dates when a custom day/range was chosen.
  */
-export function resolveStoredDateRange(saved: Partial<DateRange> | null): DateRange {
-  if (!saved) return buildDatePreset('today')
+export function resolveStoredDateRange(saved: Partial<DateRange> | null, tz?: string): DateRange {
+  const today = getTodayInSystemTimezone(tz)
+  if (!saved) return buildDatePreset('today', today)
   if (saved.presetKey && saved.presetKey !== 'custom') {
-    return buildDatePreset(saved.presetKey)
+    return buildDatePreset(saved.presetKey, today)
   }
   // Legacy stored label compatibility
   if (!saved.presetKey && saved.presetLabel) {
@@ -62,12 +125,12 @@ export function resolveStoredDateRange(saved: Partial<DateRange> | null): DateRa
       'Прошлый мес.': 'prev_month',
     }
     const mapped = legacyMap[saved.presetLabel]
-    if (mapped) return buildDatePreset(mapped)
+    if (mapped) return buildDatePreset(mapped, today)
   }
   if (saved.from && saved.to) {
     return { from: saved.from, to: saved.to, presetKey: 'custom' }
   }
-  return buildDatePreset('today')
+  return buildDatePreset('today', today)
 }
 
 interface DateRangePickerProps {
@@ -101,9 +164,19 @@ function formatRuShort(iso: string): string {
 
 export function DateRangePicker({ value, onChange, className = '', fullWidth = false }: DateRangePickerProps) {
   const [open, setOpen] = useState(false)
+  const [systemTz, setSystemTz] = useState<string>(() => getSystemTimeZone())
   const [draftFrom, setDraftFrom] = useState(value.from)
   const [draftTo, setDraftTo] = useState(value.to)
   const [pickingEnd, setPickingEnd] = useState(false)
+
+  useEffect(() => {
+    const onTz = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail
+      setSystemTz(next || getSystemTimeZone())
+    }
+    window.addEventListener(SYSTEM_TZ_EVENT, onTz)
+    return () => window.removeEventListener(SYSTEM_TZ_EVENT, onTz)
+  }, [])
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false,
   )
@@ -228,17 +301,17 @@ export function DateRangePicker({ value, onChange, className = '', fullWidth = f
     }
   }, [open])
 
-  const presets = useMemo(
-    () => [
-      { key: 'today' as const, ...buildDatePreset('today') },
-      { key: 'yesterday' as const, ...buildDatePreset('yesterday') },
-      { key: '7d' as const, ...buildDatePreset('7d') },
-      { key: '30d' as const, ...buildDatePreset('30d') },
-      { key: 'this_month' as const, ...buildDatePreset('this_month') },
-      { key: 'prev_month' as const, ...buildDatePreset('prev_month') },
-    ],
-    [],
-  )
+  const presets = useMemo(() => {
+    const today = getTodayInSystemTimezone(systemTz)
+    return [
+      { key: 'today' as const, ...buildDatePreset('today', today) },
+      { key: 'yesterday' as const, ...buildDatePreset('yesterday', today) },
+      { key: '7d' as const, ...buildDatePreset('7d', today) },
+      { key: '30d' as const, ...buildDatePreset('30d', today) },
+      { key: 'this_month' as const, ...buildDatePreset('this_month', today) },
+      { key: 'prev_month' as const, ...buildDatePreset('prev_month', today) },
+    ]
+  }, [systemTz, open])
 
   const calendarDays = useMemo(() => {
     const firstDay = new Date(viewYear, viewMonth, 1)
@@ -296,7 +369,7 @@ export function DateRangePicker({ value, onChange, className = '', fullWidth = f
     }
   }
 
-  const todayStr = toISO(new Date())
+  const todayStr = toISO(getTodayInSystemTimezone(systemTz))
   const display =
     value.from === value.to ? formatRuShort(value.from) : `${formatRuShort(value.from)} — ${formatRuShort(value.to)}`
 

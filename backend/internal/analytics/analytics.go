@@ -405,9 +405,10 @@ func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search,
 }
 
 type ReportFilter struct {
-	Field string `json:"field"`
-	Op    string `json:"op"` // eq | neq | contains | not_contains
-	Value string `json:"value"`
+	Field   string   `json:"field"`
+	Op      string   `json:"op"` // eq | neq | contains | not_contains
+	Value   string   `json:"value"`
+	Aliases []string `json:"-"` // Optional bilingual aliases (EN + RU) expanded by GeoIndex
 }
 
 type ReportRow struct {
@@ -509,19 +510,59 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 		if !ok {
 			continue
 		}
+		aliases := flt.Aliases
+		if len(aliases) == 0 {
+			aliases = []string{strings.ToLower(val)}
+		}
 		switch flt.Op {
 		case "neq":
-			conds = append(conds, fmt.Sprintf("lower(c.%s) != lower(?)", colName))
-			args = append(args, val)
+			if len(aliases) > 1 {
+				ph := make([]string, len(aliases))
+				for i, a := range aliases {
+					ph[i] = "?"
+					args = append(args, a)
+				}
+				conds = append(conds, fmt.Sprintf("lower(c.%s) NOT IN (%s)", colName, strings.Join(ph, ",")))
+			} else {
+				conds = append(conds, fmt.Sprintf("lower(c.%s) != lower(?)", colName))
+				args = append(args, val)
+			}
 		case "contains":
-			conds = append(conds, fmt.Sprintf("c.%s ILIKE ?", colName))
-			args = append(args, "%"+val+"%")
+			if len(aliases) > 1 {
+				orParts := make([]string, len(aliases))
+				for i, a := range aliases {
+					orParts[i] = fmt.Sprintf("c.%s ILIKE ?", colName)
+					args = append(args, "%"+a+"%")
+				}
+				conds = append(conds, "("+strings.Join(orParts, " OR ")+")")
+			} else {
+				conds = append(conds, fmt.Sprintf("c.%s ILIKE ?", colName))
+				args = append(args, "%"+val+"%")
+			}
 		case "not_contains":
-			conds = append(conds, fmt.Sprintf("NOT (c.%s ILIKE ?)", colName))
-			args = append(args, "%"+val+"%")
+			if len(aliases) > 1 {
+				andParts := make([]string, len(aliases))
+				for i, a := range aliases {
+					andParts[i] = fmt.Sprintf("NOT (c.%s ILIKE ?)", colName)
+					args = append(args, "%"+a+"%")
+				}
+				conds = append(conds, "("+strings.Join(andParts, " AND ")+")")
+			} else {
+				conds = append(conds, fmt.Sprintf("NOT (c.%s ILIKE ?)", colName))
+				args = append(args, "%"+val+"%")
+			}
 		default: // eq
-			conds = append(conds, fmt.Sprintf("lower(c.%s) = lower(?)", colName))
-			args = append(args, val)
+			if len(aliases) > 1 {
+				ph := make([]string, len(aliases))
+				for i, a := range aliases {
+					ph[i] = "?"
+					args = append(args, a)
+				}
+				conds = append(conds, fmt.Sprintf("lower(c.%s) IN (%s)", colName, strings.Join(ph, ",")))
+			} else {
+				conds = append(conds, fmt.Sprintf("lower(c.%s) = lower(?)", colName))
+				args = append(args, val)
+			}
 		}
 	}
 	whereClause := strings.Join(conds, " AND ")

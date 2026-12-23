@@ -66,6 +66,13 @@ func New(store *db.Store, detector *Detector) *Engine {
 	return e
 }
 
+func (e *Engine) GeoIndex() *GeoIndex {
+	if e == nil || e.detector == nil {
+		return nil
+	}
+	return e.detector.GeoIndex
+}
+
 func (e *Engine) StartWorkers(ctx context.Context) {
 	go e.clickBatchWorker(ctx)
 }
@@ -293,6 +300,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 			IsUniqueCampaign: isUniqCamp,
 			IsUniqueStream:   isUniqStream,
 			IsUniqueGlobal:   isUniqGlob,
+			GeoIndex:         e.GeoIndex(),
 		})
 		if ok {
 			// Enforce Offer Daily Cap (#7): if stream has offers and ALL of them hit daily cap, skip stream

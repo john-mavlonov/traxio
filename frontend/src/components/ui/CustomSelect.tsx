@@ -226,6 +226,7 @@ interface MultiSelectProps {
   allowCustomAdd?: boolean
   customAddLabel?: string
   onAddCustomOption?: (option: SelectOption) => void
+  onAsyncSearch?: (query: string) => Promise<SelectOption[]>
   maxHeightClass?: string
 }
 
@@ -237,10 +238,14 @@ export function MultiSelect({
   allowCustomAdd = false,
   customAddLabel = 'Добавить свой вариант в список',
   onAddCustomOption,
+  onAsyncSearch,
   maxHeightClass = 'max-h-64',
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [asyncOptions, setAsyncOptions] = useState<SelectOption[]>([])
+  const [asyncLoading, setAsyncLoading] = useState(false)
+  const [knownLabels, setKnownLabels] = useState<Record<string, SelectOption>>({})
   const [addingCustom, setAddingCustom] = useState(false)
   const [customLabel, setCustomLabel] = useState('')
   const [customValue, setCustomValue] = useState('')
@@ -249,6 +254,37 @@ export function MultiSelect({
   const rootRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const portalStyle = usePortalDropdown(rootRef, open, 240)
+
+  useEffect(() => {
+    if (!open || !onAsyncSearch) return
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      setAsyncLoading(true)
+      try {
+        const res = await onAsyncSearch(query)
+        if (!cancelled) {
+          setAsyncOptions(res)
+          if (res.length > 0) {
+            setKnownLabels((prev) => {
+              const next = { ...prev }
+              for (const item of res) {
+                next[item.value] = item
+              }
+              return next
+            })
+          }
+        }
+      } catch {
+        // ignore network hiccup
+      } finally {
+        if (!cancelled) setAsyncLoading(false)
+      }
+    }, query.trim() ? 150 : 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [open, query, onAsyncSearch])
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -308,15 +344,40 @@ export function MultiSelect({
     setAddingCustom(false)
   }
 
+  const mergedOptions = (() => {
+    const seen = new Set<string>()
+    const out: SelectOption[] = []
+    const pushList = (list: SelectOption[]) => {
+      for (const o of list) {
+        const key = o.value.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push(o)
+      }
+    }
+    if (onAsyncSearch && query.trim() && asyncOptions.length > 0) {
+      pushList(asyncOptions)
+      pushList(options)
+    } else {
+      pushList(options)
+      pushList(asyncOptions)
+    }
+    return out
+  })()
+
   const filtered = query.trim()
-    ? options.filter(
+    ? mergedOptions.filter(
         (o) =>
           o.label.toLowerCase().includes(query.toLowerCase()) ||
-          o.value.toLowerCase().includes(query.toLowerCase()),
+          o.value.toLowerCase().includes(query.toLowerCase()) ||
+          (o.sublabel && o.sublabel.toLowerCase().includes(query.toLowerCase())),
       )
-    : options
+    : mergedOptions
 
-  const optionMap = new Map(options.map((o) => [o.value, o]))
+  const optionMap = new Map<string, SelectOption>([
+    ...Object.entries(knownLabels),
+    ...mergedOptions.map((o): [string, SelectOption] => [o.value, o]),
+  ])
 
   return (
     <div ref={rootRef} className="relative">
@@ -447,7 +508,7 @@ export function MultiSelect({
           <div className={`flex-1 min-h-0 ${maxHeightClass} overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
             {filtered.length === 0 ? (
               <div className="px-3 py-3 text-center text-[12px] text-slate-500">
-                Совпадений нет
+                {asyncLoading ? 'Поиск по базе GeoIP...' : 'Совпадений нет'}
               </div>
             ) : (
               filtered.map((opt) => {

@@ -56,6 +56,7 @@ type Detector struct {
 	asnDB      *maxminddb.Reader
 	dcNetworks []*net.IPNet
 	BotDB      *DynamicBotDB
+	GeoIndex   *GeoIndex
 }
 
 type geoCityRecord struct {
@@ -133,7 +134,8 @@ var spyToolSignatures = []string{
 
 func NewDetector(cityPath, asnPath string) *Detector {
 	d := &Detector{
-		BotDB: NewDynamicBotDB(),
+		BotDB:    NewDynamicBotDB(),
+		GeoIndex: NewGeoIndex(),
 	}
 	dbipPath := filepath.Join(filepath.Dir(cityPath), "dbip-city-lite.mmdb")
 	needCity := false
@@ -142,6 +144,7 @@ func NewDetector(cityPath, asnPath string) *Detector {
 	if r, err := maxminddb.Open(cityPath); err == nil {
 		d.cityDB = r
 		log.Printf("GeoIP City DB loaded: %s", cityPath)
+		go d.GeoIndex.BuildFromReader(r)
 	} else {
 		needCity = true
 		log.Printf("GeoIP City DB not found (%s) — auto-downloading in background...", cityPath)
@@ -252,6 +255,7 @@ func (d *Detector) autoDownloadGeoIP(cityPath, dbipPath, asnPath string, needCit
 				d.cityDB = r
 				d.mu.Unlock()
 				log.Printf("GeoIP City DB auto-downloaded and loaded: %s", cityPath)
+				go d.GeoIndex.BuildFromReader(r)
 			}
 		} else {
 			log.Printf("GeoIP City DB auto-download failed: %v", err)
@@ -366,6 +370,8 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		asnReader := d.asnDB
 		d.mu.RUnlock()
 
+		// Always store canonical English names in ClickHouse & filter engine so GeoLite2 and DB-IP Lite
+		// share one unified standard; UI display is localized to Russian via GeoIndex.
 		if cityReader != nil {
 			var rec geoCityRecord
 			if err := cityReader.Lookup(parsedIP, &rec); err == nil {
@@ -373,16 +379,16 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 					ctx.Country = rec.Country.ISOCode
 				}
 				if len(rec.Subdivisions) > 0 {
-					if ru := rec.Subdivisions[0].Names["ru"]; ru != "" {
-						ctx.Region = ru
-					} else if en := rec.Subdivisions[0].Names["en"]; en != "" {
+					if en := rec.Subdivisions[0].Names["en"]; en != "" {
 						ctx.Region = en
+					} else if ru := rec.Subdivisions[0].Names["ru"]; ru != "" {
+						ctx.Region = ru
 					}
 				}
-				if ru := rec.City.Names["ru"]; ru != "" {
-					ctx.City = ru
-				} else if en := rec.City.Names["en"]; en != "" {
+				if en := rec.City.Names["en"]; en != "" {
 					ctx.City = en
+				} else if ru := rec.City.Names["ru"]; ru != "" {
+					ctx.City = ru
 				}
 			}
 		}
@@ -394,17 +400,17 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 					ctx.Country = rec.Country.ISOCode
 				}
 				if ctx.Region == UnknownValue && len(rec.Subdivisions) > 0 {
-					if ru := rec.Subdivisions[0].Names["ru"]; ru != "" {
-						ctx.Region = ru
-					} else if en := rec.Subdivisions[0].Names["en"]; en != "" {
+					if en := rec.Subdivisions[0].Names["en"]; en != "" {
 						ctx.Region = en
+					} else if ru := rec.Subdivisions[0].Names["ru"]; ru != "" {
+						ctx.Region = ru
 					}
 				}
 				if ctx.City == UnknownValue {
-					if ru := rec.City.Names["ru"]; ru != "" {
-						ctx.City = ru
-					} else if en := rec.City.Names["en"]; en != "" {
+					if en := rec.City.Names["en"]; en != "" {
 						ctx.City = en
+					} else if ru := rec.City.Names["ru"]; ru != "" {
+						ctx.City = ru
 					}
 				}
 			}

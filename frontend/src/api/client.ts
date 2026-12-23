@@ -206,6 +206,14 @@ export const api = {
   listDictionaries: () =>
     request<{ id: string; filterKey: string; label: string; value: string }[]>('/api/dictionaries'),
   listLiveDictionaries: () => request<Record<string, string[]>>('/api/dictionaries/live'),
+  searchGeoDictionary: (type: 'region' | 'city', q: string, country?: string) => {
+    const qs = new URLSearchParams({ type, q })
+    if (country) qs.set('country', country)
+    return request<{
+      ready: boolean
+      items: { value: string; label: string; sublabel?: string; country?: string }[]
+    }>(`/api/dictionaries/geo?${qs.toString()}`)
+  },
   addDictionaryOption: (filterKey: string, label: string, value: string) =>
     request<{ id: string; filterKey: string; label: string; value: string }>(`/api/dictionaries/${filterKey}`, {
       method: 'POST',

@@ -478,7 +478,7 @@ export function ReportsPage({
                           setFilters((prev) => prev.map((x) => (x.id === f.id ? { ...x, value } : x)))
                         }
                       />
-                    ) : getFieldOptions(f.field).length > 0 ? (
+                    ) : getFieldOptions(f.field).length > 0 || f.field === 'Регион' || f.field === 'Город' ? (
                       <HybridCombobox
                         value={f.value}
                         options={getFieldOptions(f.field)}
@@ -486,7 +486,22 @@ export function ReportsPage({
                           setFilters((prev) => prev.map((x) => (x.id === f.id ? { ...x, value } : x)))
                         }
                         onEnter={() => runReport()}
-                        placeholder="Выберите из списка или введите своё..."
+                        onAsyncSearch={
+                          f.field === 'Регион' || f.field === 'Город'
+                            ? async (q) => {
+                                const res = await api.searchGeoDictionary(
+                                  f.field === 'Регион' ? 'region' : 'city',
+                                  q,
+                                )
+                                return res.items || []
+                              }
+                            : undefined
+                        }
+                        placeholder={
+                          f.field === 'Регион' || f.field === 'Город'
+                            ? 'Поиск по всем странам (RU / EN)...'
+                            : 'Выберите из списка или введите своё...'
+                        }
                       />
                     ) : (
                       <input

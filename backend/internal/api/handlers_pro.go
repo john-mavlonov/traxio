@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -415,6 +416,7 @@ func (s *Server) handleSimulateClick(w http.ResponseWriter, r *http.Request) {
 			IsUniqueCampaign: true,
 			IsUniqueStream:   true,
 			IsUniqueGlobal:   true,
+			GeoIndex:         s.engine.GeoIndex(),
 		})
 		sr := stepResult{StreamID: st.ID, StreamName: st.Name, StreamType: st.Type, Matched: ok, Reason: reason}
 		steps = append(steps, sr)
@@ -749,6 +751,33 @@ func (s *Server) handleListLiveDictionaries(w http.ResponseWriter, r *http.Reque
 		"device_model": queryDistinct("device_model"),
 		"isp":          queryDistinct("isp"),
 		"operator":     queryDistinct("mobile_operator"),
+	})
+}
+
+func (s *Server) handleSearchGeoDictionaries(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	kind := strings.ToLower(strings.TrimSpace(q.Get("type")))
+	if kind != "region" {
+		kind = "city"
+	}
+	query := strings.TrimSpace(q.Get("q"))
+	country := strings.TrimSpace(q.Get("country"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	geo := s.engine.GeoIndex()
+	if geo == nil || !geo.IsReady() {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ready": false,
+			"items": []engine.GeoOption{},
+		})
+		return
+	}
+	items := geo.Search(kind, query, country, limit)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ready": true,
+		"items": items,
 	})
 }
 

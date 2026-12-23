@@ -25,6 +25,7 @@ import (
 	"traxio/internal/db"
 	"traxio/internal/engine"
 	"traxio/internal/landings"
+	"traxio/internal/models"
 	"traxio/internal/postback"
 )
 
@@ -150,9 +151,10 @@ func (s *Server) setupRoutes() {
 		api.Delete("/streams/{id}", s.handleDeleteStream)
 		api.Post("/streams/{id}/clone", s.handleCloneStream)
 
-		// Dictionaries (Custom Filter Options + Live Traffic Values)
+		// Dictionaries (Custom Filter Options + Live Traffic Values + Full World GeoIP Search)
 		api.Get("/dictionaries", s.handleListCustomDictionaries)
 		api.Get("/dictionaries/live", s.handleListLiveDictionaries)
+		api.Get("/dictionaries/geo", s.handleSearchGeoDictionaries)
 		api.Post("/dictionaries/{key}", s.handleAddCustomDictionaryOption)
 
 		// Landings (including ZIP upload)
@@ -524,6 +526,18 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func (s *Server) localizeClick(ev *models.ClickEvent) {
+	if ev == nil || s.engine == nil {
+		return
+	}
+	geo := s.engine.GeoIndex()
+	if geo == nil {
+		return
+	}
+	ev.Region = geo.LocalizeRegion(ev.Country, ev.Region)
+	ev.City = geo.LocalizeCity(ev.Country, ev.City)
+}
+
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var entities []string
@@ -535,6 +549,21 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+	if geo := s.engine.GeoIndex(); geo != nil {
+		for i := range resp.RecentClicks {
+			s.localizeClick(&resp.RecentClicks[i])
+		}
+		if rows, ok := resp.TopBlocks["regions"]; ok {
+			for i := range rows {
+				rows[i].Name = geo.LocalizeRegion("", rows[i].Name)
+			}
+		}
+		if rows, ok := resp.TopBlocks["cities"]; ok {
+			for i := range rows {
+				rows[i].Name = geo.LocalizeCity("", rows[i].Name)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -553,10 +582,50 @@ func (s *Server) handleReportQuery(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
+	geo := s.engine.GeoIndex()
+	if geo != nil {
+		for i := range body.Filters {
+			if body.Filters[i].Field == "Регион" {
+				body.Filters[i].Aliases = geo.ExpandAliases("region", body.Filters[i].Value)
+			} else if body.Filters[i].Field == "Город" {
+				body.Filters[i].Aliases = geo.ExpandAliases("city", body.Filters[i].Value)
+			}
+		}
+	}
 	rows, ms, err := s.analytics.QueryReport(r.Context(), body.G1, body.G2, body.G3, body.From, body.To, body.TzOffset, body.Filters)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+	if geo != nil {
+		activeGroups := make([]string, 0, 3)
+		for _, g := range []string{body.G1, body.G2, body.G3} {
+			if g != "" && g != "Нет" {
+				activeGroups = append(activeGroups, g)
+			}
+		}
+		hasGeoGroup := false
+		for _, g := range activeGroups {
+			if g == "Регион" || g == "Город" {
+				hasGeoGroup = true
+				break
+			}
+		}
+		if hasGeoGroup {
+			for i := range rows {
+				parts := strings.Split(rows[i].Group, " / ")
+				if len(parts) == len(activeGroups) {
+					for j, g := range activeGroups {
+						if g == "Регион" {
+							parts[j] = geo.LocalizeRegion("", parts[j])
+						} else if g == "Город" {
+							parts[j] = geo.LocalizeCity("", parts[j])
+						}
+					}
+					rows[i].Group = strings.Join(parts, " / ")
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "queryMs": ms})
 }
@@ -585,6 +654,9 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	for i := range logs {
+		s.localizeClick(&logs[i])
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": logs,
 		"total": total,
@@ -612,6 +684,7 @@ func (s *Server) handleLogsSSE(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case ev := <-ch:
+			s.localizeClick(&ev)
 			data, _ := json.Marshal(ev)
 			fmt.Fprintf(w, "data: %s\n\n", data)
 			flusher.Flush()

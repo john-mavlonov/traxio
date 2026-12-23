@@ -25,7 +25,7 @@ import { DEFAULT_DASHBOARD_PREFS, type DashboardPreferences } from './data/dashb
 import { DEFAULT_FILTER_DICTIONARIES } from './data/filterDictionaries'
 import { api, getAuthToken, setAuthToken } from './api/client'
 import { ROUTE_STORAGE_KEY } from './hooks/useHashTab'
-import { DateRangePicker, resolveStoredDateRange, type DateRange } from './components/ui/DateRangePicker'
+import { DateRangePicker, resolveStoredDateRange, setSystemTimeZone, type DateRange } from './components/ui/DateRangePicker'
 import type { SelectOption } from './components/ui/CustomSelect'
 import type { Campaign, NavSection, Stream } from './types/traxio'
 
@@ -122,6 +122,39 @@ export function App() {
       // ignore
     }
   }
+
+  // Sync system timezone from backend settings & re-resolve relative calendar presets ("Сегодня", "Вчера", etc.)
+  useEffect(() => {
+    const onTzChanged = (e: Event) => {
+      const nextTz = (e as CustomEvent<string>).detail
+      setDateRangeState((prev) => {
+        if (prev.presetKey && prev.presetKey !== 'custom') {
+          const resolved = resolveStoredDateRange(prev, nextTz)
+          try {
+            localStorage.setItem('traxio_date_range_v1', JSON.stringify(resolved))
+          } catch {
+            // ignore
+          }
+          return resolved
+        }
+        return prev
+      })
+    }
+    window.addEventListener('traxio:tz-changed', onTzChanged)
+    return () => window.removeEventListener('traxio:tz-changed', onTzChanged)
+  }, [])
+
+  useEffect(() => {
+    if (!authenticated || routeMode !== 'admin') return
+    api
+      .getSettings()
+      .then((s) => {
+        if (s.timezone) {
+          setSystemTimeZone(s.timezone)
+        }
+      })
+      .catch(() => {})
+  }, [authenticated, routeMode])
   const [searchOpen, setSearchOpen] = useState(false)
   const [createCampOpen, setCreateCampOpen] = useState(false)
   const [updateInfo, setUpdateInfo] = useState<{ latest?: string; available?: boolean }>({})

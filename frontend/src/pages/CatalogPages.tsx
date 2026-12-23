@@ -20,7 +20,7 @@ import { KEITARO_STAT_COLUMNS, renderKeitaroStatCell } from '../utils/keitaroCol
 import { UpdatesPanel } from '../components/UpdatesPanel'
 import { BotDBPanel } from '../components/BotDBPanel'
 import { useHashTab } from '../hooks/useHashTab'
-import type { DateRange } from '../components/ui/DateRangePicker'
+import { setSystemTimeZone, type DateRange } from '../components/ui/DateRangePicker'
 
 interface PageNotifyProps {
   onNotify?: (msg: string, type?: 'success' | 'error' | 'warning' | 'info') => void
@@ -1180,6 +1180,7 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
         admin_ip_whitelist: nextWl.trim(),
         admin_path: cleanPath,
       })
+      setSystemTimeZone(nextTz)
       onNotify?.('Системные настройки сохранены', 'success')
     } catch (e) {
       onNotify?.(e instanceof Error ? e.message : 'Ошибка сохранения', 'error')

@@ -8,12 +8,14 @@ interface HybridComboboxProps {
   options: SelectOption[]
   onChange: (value: string) => void
   onEnter?: () => void
+  onAsyncSearch?: (query: string) => Promise<SelectOption[]>
   placeholder?: string
 }
 
 /**
  * Combobox in TRAXIO dark style:
  * - Lets user pick from a searchable list of options (countries, cities, models, offers, etc.)
+ * - Supports live server-side search (e.g. all world GeoLite2 regions & cities in RU/EN)
  * - ALSO lets user type & use ANY custom free-text value even if it's not in the list
  */
 export function HybridCombobox({
@@ -21,22 +23,62 @@ export function HybridCombobox({
   options,
   onChange,
   onEnter,
+  onAsyncSearch,
   placeholder = 'Выберите из списка или введите своё...',
 }: HybridComboboxProps) {
   const [open, setOpen] = useState(false)
+  const [asyncOptions, setAsyncOptions] = useState<SelectOption[]>([])
   const [style, setStyle] = useState<React.CSSProperties | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
+  useEffect(() => {
+    if (!open || !onAsyncSearch) return
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await onAsyncSearch(value)
+        if (!cancelled) setAsyncOptions(res)
+      } catch {
+        // ignore
+      }
+    }, value.trim() ? 150 : 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [open, value, onAsyncSearch])
+
+  const merged = (() => {
+    const seen = new Set<string>()
+    const out: SelectOption[] = []
+    const pushList = (list: SelectOption[]) => {
+      for (const o of list) {
+        const k = o.value.toLowerCase()
+        if (seen.has(k)) continue
+        seen.add(k)
+        out.push(o)
+      }
+    }
+    if (onAsyncSearch && value.trim() && asyncOptions.length > 0) {
+      pushList(asyncOptions)
+      pushList(options)
+    } else {
+      pushList(options)
+      pushList(asyncOptions)
+    }
+    return out
+  })()
+
   const q = value.trim().toLowerCase()
   const filtered = q
-    ? options.filter(
+    ? merged.filter(
         (o) =>
           o.label.toLowerCase().includes(q) ||
           o.value.toLowerCase().includes(q) ||
           (o.sublabel && o.sublabel.toLowerCase().includes(q)),
       )
-    : options
+    : merged
 
   useLayoutEffect(() => {
     if (!open) {
@@ -150,7 +192,7 @@ export function HybridCombobox({
 
       {open &&
         style &&
-        options.length > 0 &&
+        (merged.length > 0 || Boolean(onAsyncSearch)) &&
         createPortal(
           <div
             ref={menuRef}

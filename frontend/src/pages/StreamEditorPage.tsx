@@ -30,6 +30,7 @@ import { FILTER_CATALOG } from '../data/mockData'
 import { CustomSelect, MultiSelect, type SelectOption } from '../components/ui/CustomSelect'
 import { NumberInput } from '../components/ui/NumberInput'
 import { useHashTab } from '../hooks/useHashTab'
+import { api } from '../api/client'
 
 interface StreamEditorPageProps {
   campaign: Campaign
@@ -835,10 +836,25 @@ export function StreamEditorPage({
                             values={filter.tags}
                             options={dictOptions}
                             onChange={(tags) => updateFilter(filter.id, { tags })}
-                            placeholder={catalogItem?.placeholder || 'Выберите из списка...'}
+                            placeholder={
+                              filter.key === 'region' || filter.key === 'city'
+                                ? 'Поиск по всем странам (на русском или английском)...'
+                                : catalogItem?.placeholder || 'Выберите из списка...'
+                            }
                             allowCustomAdd
                             customAddLabel={`Добавить свой вариант в «${filter.label}»`}
                             onAddCustomOption={(opt) => onAddDictionaryOption(filter.key, opt)}
+                            onAsyncSearch={
+                              filter.key === 'region' || filter.key === 'city'
+                                ? async (q) => {
+                                    const res = await api.searchGeoDictionary(
+                                      filter.key as 'region' | 'city',
+                                      q,
+                                    )
+                                    return res.items || []
+                                  }
+                                : undefined
+                            }
                           />
                         ) : (
                           <div>

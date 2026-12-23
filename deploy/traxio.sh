@@ -130,7 +130,11 @@ cmd_update() {
     docker compose build --build-arg "APP_VERSION=${target}" backend frontend
     docker compose up -d --no-deps backend frontend
     docker compose up -d --force-recreate --no-deps caddy || true
-    [ -f "${INSTALL_DIR}/deploy/traxio.sh" ] && cp "${INSTALL_DIR}/deploy/traxio.sh" /usr/local/bin/traxio && chmod +x /usr/local/bin/traxio || true
+    if [ -f "${INSTALL_DIR}/deploy/traxio.sh" ]; then
+      cp "${INSTALL_DIR}/deploy/traxio.sh" /usr/local/bin/traxio.tmp
+      chmod +x /usr/local/bin/traxio.tmp
+      mv -f /usr/local/bin/traxio.tmp /usr/local/bin/traxio
+    fi
     if [ -f /etc/systemd/system/traxio-updater.service ] && [ -f "${INSTALL_DIR}/deploy/traxio-updater-agent.py" ]; then
       cp "${INSTALL_DIR}/deploy/traxio-updater-agent.py" /usr/local/bin/traxio-updater-agent.py
       chmod 750 /usr/local/bin/traxio-updater-agent.py

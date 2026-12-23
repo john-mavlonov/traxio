@@ -25,6 +25,7 @@ type EvalInput struct {
 	IsUniqueCampaign bool
 	IsUniqueStream   bool
 	IsUniqueGlobal   bool
+	GeoIndex         *GeoIndex
 }
 
 func EvaluateStreamFilters(ctx context.Context, rdb *redis.Client, stream models.Stream, in EvalInput) (bool, string) {
@@ -72,9 +73,9 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 	case "country":
 		return matchList(d.Country, f.Tags, f.Value)
 	case "region":
-		return matchList(d.Region, f.Tags, f.Value)
+		return matchGeoList(in.GeoIndex, "region", d.Region, f.Tags, f.Value)
 	case "city":
-		return matchList(d.City, f.Tags, f.Value)
+		return matchGeoList(in.GeoIndex, "city", d.City, f.Tags, f.Value)
 	case "language":
 		return matchList(d.Language, f.Tags, f.Value)
 	case "device_type":
@@ -140,6 +141,30 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 	default:
 		return true
 	}
+}
+
+func matchGeoList(idx *GeoIndex, kind, actual string, tags []string, fallbackVal string) bool {
+	candidates := tags
+	if len(candidates) == 0 && strings.TrimSpace(fallbackVal) != "" {
+		for _, p := range strings.Split(fallbackVal, ",") {
+			if t := strings.TrimSpace(p); t != "" {
+				candidates = append(candidates, t)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return true
+	}
+	for _, c := range candidates {
+		if idx != nil {
+			if idx.MatchGeo(kind, actual, c) {
+				return true
+			}
+		} else if strings.EqualFold(strings.TrimSpace(c), strings.TrimSpace(actual)) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchList(actual string, tags []string, fallbackVal string) bool {
