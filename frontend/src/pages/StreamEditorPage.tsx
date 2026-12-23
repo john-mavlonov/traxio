@@ -109,6 +109,8 @@ export function StreamEditorPage({
   const [activeTab, setActiveTab] = useHashTab<EditorTab>('tab', 'filters', ['general', 'schema', 'filters'])
   const [filterSearch, setFilterSearch] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickLandingId, setPickLandingId] = useState<string>(() => availableLandings[0]?.id ?? '')
+  const [pickOfferId, setPickOfferId] = useState<string>(() => availableOffers[0]?.id ?? '')
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   const groupedCatalog = useMemo(() => {
@@ -356,27 +358,57 @@ export function StreamEditorPage({
             {draft.schemaType === 'landings_offers' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 <div className="bg-[#0D121D] border border-[#1E2638] rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[13.5px] font-semibold text-white">Лендинги</span>
-                    <button
-                      disabled={availableLandings.length === 0}
-                      onClick={() => {
-                        const next = availableLandings[draft.landings.length % availableLandings.length]
-                        if (!next) return
-                        setDraft({
-                          ...draft,
-                          landings: [
-                            ...draft.landings,
-                            { id: `sl-${Date.now()}`, landingId: next.id, name: next.name, weight: 50 },
-                          ],
-                        })
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161C2C] hover:bg-[#1E2638] disabled:opacity-40 text-[12px] text-[#60A5FA] cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Добавить
-                    </button>
+                    <span className="text-[11px] text-slate-500">
+                      Доступно: {availableLandings.length}
+                    </span>
                   </div>
+
+                  {availableLandings.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <CustomSelect
+                          searchable
+                          value={
+                            availableLandings.some((l) => l.id === pickLandingId)
+                              ? pickLandingId
+                              : (availableLandings[0]?.id ?? '')
+                          }
+                          options={availableLandings.map((l) => ({ value: l.id, label: l.name }))}
+                          onChange={setPickLandingId}
+                          placeholder="Выберите лендинг..."
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = availableLandings.some((l) => l.id === pickLandingId)
+                            ? pickLandingId
+                            : availableLandings[0]?.id
+                          const chosen = availableLandings.find((l) => l.id === targetId)
+                          if (!chosen) return
+                          setDraft({
+                            ...draft,
+                            landings: [
+                              ...draft.landings,
+                              {
+                                id: `sl-${Date.now()}`,
+                                landingId: chosen.id,
+                                name: chosen.name,
+                                weight: draft.landings.length === 0 ? 100 : 50,
+                              },
+                            ],
+                          })
+                        }}
+                        className="inline-flex items-center justify-center gap-1 h-9.5 px-3 rounded-lg bg-[#161C2C] hover:bg-[#1E2638] border border-[#2C3752] text-[12.5px] font-medium text-[#60A5FA] shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Добавить</span>
+                      </button>
+                    </div>
+                  )}
+
                   {draft.landings.length === 0 ? (
                     <div className="text-[12.5px] text-slate-500 py-4 text-center">
                       Без лендинга (прямой переход на оффер)
@@ -386,9 +418,25 @@ export function StreamEditorPage({
                       {draft.landings.map((lp) => (
                         <div
                           key={lp.id}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#111622] border border-[#1E2638]"
+                          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#111622] border border-[#1E2638]"
                         >
-                          <span className="text-[13px] text-slate-200 truncate">{lp.name}</span>
+                          <div className="flex-1 min-w-[140px]">
+                            <CustomSelect
+                              searchable
+                              value={lp.landingId}
+                              options={availableLandings.map((l) => ({ value: l.id, label: l.name }))}
+                              onChange={(newId) => {
+                                const found = availableLandings.find((l) => l.id === newId)
+                                if (!found) return
+                                setDraft({
+                                  ...draft,
+                                  landings: draft.landings.map((x) =>
+                                    x.id === lp.id ? { ...x, landingId: found.id, name: found.name } : x,
+                                  ),
+                                })
+                              }}
+                            />
+                          </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <NumberInput
                               size="sm"
@@ -408,13 +456,15 @@ export function StreamEditorPage({
                               className="w-32"
                             />
                             <button
+                              type="button"
+                              aria-label="Удалить лендинг"
                               onClick={() =>
                                 setDraft({
                                   ...draft,
                                   landings: draft.landings.filter((x) => x.id !== lp.id),
                                 })
                               }
-                              className="p-1 text-slate-500 hover:text-[#F43F5E] cursor-pointer"
+                              className="p-1.5 text-slate-500 hover:text-[#F43F5E] cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -426,27 +476,57 @@ export function StreamEditorPage({
                 </div>
 
                 <div className="bg-[#0D121D] border border-[#1E2638] rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[13.5px] font-semibold text-white">Офферы</span>
-                    <button
-                      disabled={availableOffers.length === 0}
-                      onClick={() => {
-                        const next = availableOffers[draft.offers.length % availableOffers.length]
-                        if (!next) return
-                        setDraft({
-                          ...draft,
-                          offers: [
-                            ...draft.offers,
-                            { id: `so-${Date.now()}`, offerId: next.id, name: next.name, weight: 50 },
-                          ],
-                        })
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161C2C] hover:bg-[#1E2638] disabled:opacity-40 text-[12px] text-[#60A5FA] cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Добавить
-                    </button>
+                    <span className="text-[11px] text-slate-500">
+                      Доступно: {availableOffers.length}
+                    </span>
                   </div>
+
+                  {availableOffers.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <CustomSelect
+                          searchable
+                          value={
+                            availableOffers.some((o) => o.id === pickOfferId)
+                              ? pickOfferId
+                              : (availableOffers[0]?.id ?? '')
+                          }
+                          options={availableOffers.map((o) => ({ value: o.id, label: o.name }))}
+                          onChange={setPickOfferId}
+                          placeholder="Выберите оффер..."
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = availableOffers.some((o) => o.id === pickOfferId)
+                            ? pickOfferId
+                            : availableOffers[0]?.id
+                          const chosen = availableOffers.find((o) => o.id === targetId)
+                          if (!chosen) return
+                          setDraft({
+                            ...draft,
+                            offers: [
+                              ...draft.offers,
+                              {
+                                id: `so-${Date.now()}`,
+                                offerId: chosen.id,
+                                name: chosen.name,
+                                weight: draft.offers.length === 0 ? 100 : 50,
+                              },
+                            ],
+                          })
+                        }}
+                        className="inline-flex items-center justify-center gap-1 h-9.5 px-3 rounded-lg bg-[#161C2C] hover:bg-[#1E2638] border border-[#2C3752] text-[12.5px] font-medium text-[#60A5FA] shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Добавить</span>
+                      </button>
+                    </div>
+                  )}
+
                   {draft.offers.length === 0 ? (
                     <div className="text-[12.5px] text-slate-500 py-4 text-center">
                       Добавьте один или несколько офферов для сплита
@@ -456,9 +536,25 @@ export function StreamEditorPage({
                       {draft.offers.map((of) => (
                         <div
                           key={of.id}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#111622] border border-[#1E2638]"
+                          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#111622] border border-[#1E2638]"
                         >
-                          <span className="text-[13px] text-slate-200 truncate">{of.name}</span>
+                          <div className="flex-1 min-w-[140px]">
+                            <CustomSelect
+                              searchable
+                              value={of.offerId}
+                              options={availableOffers.map((o) => ({ value: o.id, label: o.name }))}
+                              onChange={(newId) => {
+                                const found = availableOffers.find((o) => o.id === newId)
+                                if (!found) return
+                                setDraft({
+                                  ...draft,
+                                  offers: draft.offers.map((x) =>
+                                    x.id === of.id ? { ...x, offerId: found.id, name: found.name } : x,
+                                  ),
+                                })
+                              }}
+                            />
+                          </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <NumberInput
                               size="sm"
@@ -478,13 +574,15 @@ export function StreamEditorPage({
                               className="w-32"
                             />
                             <button
+                              type="button"
+                              aria-label="Удалить оффер"
                               onClick={() =>
                                 setDraft({
                                   ...draft,
                                   offers: draft.offers.filter((x) => x.id !== of.id),
                                 })
                               }
-                              className="p-1 text-slate-500 hover:text-[#F43F5E] cursor-pointer"
+                              className="p-1.5 text-slate-500 hover:text-[#F43F5E] cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

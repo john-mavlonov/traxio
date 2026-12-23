@@ -1,29 +1,38 @@
+import { useId } from 'react'
+
 interface TraxioLogoProps {
   collapsed?: boolean
   size?: 'sm' | 'md' | 'lg'
 }
 
 export function TraxioLogo({ collapsed = false, size = 'md' }: TraxioLogoProps) {
+  const uid = useId().replace(/:/g, '')
+  const arrowGradId = `traxioArrowGrad_${uid}`
+  const bodyGradId = `traxioBodyGrad_${uid}`
+
   const iconH = size === 'sm' ? 28 : size === 'lg' ? 40 : 32
+  const iconW = Math.round((iconH * 64) / 60)
   const textH = size === 'sm' ? 18 : size === 'lg' ? 26 : 21
+  const textW = Math.round((textH * 180) / 34)
 
   return (
     <div className="inline-flex items-center gap-2.5 select-none">
       {/* Icon Mark (T + rising analytics bars + blue-violet arrow) */}
       <svg
+        width={iconW}
         height={iconH}
         viewBox="0 0 64 60"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="shrink-0"
+        className="shrink-0 block"
       >
         <defs>
-          <linearGradient id="traxioArrowGrad" x1="12" y1="54" x2="58" y2="8" gradientUnits="userSpaceOnUse">
+          <linearGradient id={arrowGradId} x1="12" y1="54" x2="58" y2="8" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#3B82F6" />
             <stop offset="55%" stopColor="#4F6EF7" />
             <stop offset="100%" stopColor="#6D5EF8" />
           </linearGradient>
-          <linearGradient id="traxioBodyGrad" x1="2" y1="6" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+          <linearGradient id={bodyGradId} x1="2" y1="6" x2="48" y2="54" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#F1F5F9" />
             <stop offset="100%" stopColor="#CBD5E1" />
           </linearGradient>
@@ -31,7 +40,7 @@ export function TraxioLogo({ collapsed = false, size = 'md' }: TraxioLogoProps) 
 
         {/* Top slanted T-bar (high-contrast silver-white for dark UI) */}
         <path d="M12 6H48V18H28L12 29V6Z" fill="#CBD5E1" />
-        <path d="M2 27L12 6H48V16H27L20 27H2Z" fill="url(#traxioBodyGrad)" />
+        <path d="M2 27L12 6H48V16H27L20 27H2Z" fill={`url(#${bodyGradId})`} />
 
         {/* 3 rising analytics bars inside top T-bar */}
         <rect x="19" y="17" width="4" height="6" rx="0.8" fill="#2563EB" />
@@ -39,23 +48,24 @@ export function TraxioLogo({ collapsed = false, size = 'md' }: TraxioLogoProps) 
         <rect x="32" y="9" width="4" height="14" rx="0.8" fill="#6366F1" />
 
         {/* Bottom-right T stem */}
-        <path d="M27 38C27 33 32 29 38 25V44L27 54V38Z" fill="url(#traxioBodyGrad)" />
+        <path d="M27 38C27 33 32 29 38 25V44L27 54V38Z" fill={`url(#${bodyGradId})`} />
 
         {/* Bright blue-to-violet rising arrow forming the T stem & curve */}
         <path
           d="M15 54V37C15 33.2 16.9 29.7 20 27.5L36.5 16.5C39.2 14.7 42.3 13.8 45.5 13.8H48V6L61 17.5L48 29V21.8H45.2C43.1 21.8 41.1 22.4 39.4 23.6L25 33.4C23.7 34.3 23 35.7 23 37.3V54H15Z"
-          fill="url(#traxioArrowGrad)"
+          fill={`url(#${arrowGradId})`}
         />
       </svg>
 
       {/* Wordmark TRAXIO (hidden when sidebar is collapsed) */}
       {!collapsed && (
         <svg
+          width={textW}
           height={textH}
           viewBox="0 0 180 34"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          className="shrink-0"
+          className="shrink-0 block"
         >
           {/* T */}
           <path d="M2 4H26V10H17.5V30H10.5V10H2V4Z" fill="#F8FAFC" />

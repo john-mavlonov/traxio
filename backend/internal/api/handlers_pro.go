@@ -180,16 +180,21 @@ func (s *Server) verifyDomainParking(dom string) (sslStatus string, status strin
 	}
 
 	nonce := uuid.NewString()
-	// 1. Check HTTPS first (if already active and valid TLS on THIS server)
-	if ok, expiry, _ := s.probeDomainEndpoint("https", clean, nonce, 6*time.Second); ok {
-		if expiry != "" {
-			return "SSL Активен до " + expiry, "online", true
+	// 1. Check HTTPS first (retry once on transient timeout/Cloudflare blip)
+	for attempt := 0; attempt < 2; attempt++ {
+		if ok, expiry, _ := s.probeDomainEndpoint("https", clean, nonce, 8*time.Second); ok {
+			if expiry != "" {
+				return "SSL Активен до " + expiry, "online", true
+			}
+			return "SSL Активен", "online", true
 		}
-		return "SSL Активен", "online", true
+		if attempt == 0 {
+			time.Sleep(1500 * time.Millisecond)
+		}
 	}
 
 	// 2. Check HTTP (proves DNS/Cloudflare points to THIS TRAXIO server, SSL not yet issued)
-	if ok, _, _ := s.probeDomainEndpoint("http", clean, nonce, 5*time.Second); ok {
+	if ok, _, _ := s.probeDomainEndpoint("http", clean, nonce, 6*time.Second); ok {
 		return fmt.Sprintf("DNS OK (%s) · SSL не выдан", addrs[0]), "online", true
 	}
 
@@ -292,15 +297,15 @@ func (s *Server) StartDomainMonitor(ctx context.Context) {
 }
 
 func (s *Server) runDomainMonitorSweep(ctx context.Context) {
-	rows, err := s.store.PG.Query(ctx, `SELECT id, domain FROM domains`)
+	rows, err := s.store.PG.Query(ctx, `SELECT id, domain, ssl_status FROM domains`)
 	if err != nil {
 		return
 	}
-	type domRow struct{ id, dom string }
+	type domRow struct{ id, dom, prevSSL string }
 	var list []domRow
 	for rows.Next() {
 		var dr domRow
-		if err := rows.Scan(&dr.id, &dr.dom); err == nil {
+		if err := rows.Scan(&dr.id, &dr.dom, &dr.prevSSL); err == nil {
 			list = append(list, dr)
 		}
 	}
@@ -311,6 +316,15 @@ func (s *Server) runDomainMonitorSweep(ctx context.Context) {
 			continue
 		}
 		sslStatus, _, _ := s.verifyDomainParking(dr.dom)
+		// Hysteresis: if domain previously had an active SSL and just hit a transient network/CF hiccup,
+		// wait briefly and confirm a second time before downgrading its status.
+		if strings.HasPrefix(dr.prevSSL, "SSL Активен") && !strings.HasPrefix(sslStatus, "SSL Активен") {
+			time.Sleep(3 * time.Second)
+			retrySSL, _, _ := s.verifyDomainParking(dr.dom)
+			if strings.HasPrefix(retrySSL, "SSL Активен") {
+				sslStatus = retrySSL
+			}
+		}
 		_, _ = s.store.PG.Exec(ctx, `UPDATE domains SET ssl_status=$1 WHERE id=$2`, sslStatus, dr.id)
 	}
 }
@@ -455,6 +469,27 @@ func (s *Server) handleListPostbackLogs(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleDeletePostbackLog(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing postback id"})
+		return
+	}
+	ctx := r.Context()
+	var clickID, status string
+	_ = s.store.CH.QueryRow(ctx, `SELECT click_id, status FROM traxio.postback_logs WHERE id = ? LIMIT 1`, id).Scan(&clickID, &status)
+
+	if err := s.store.CH.Exec(ctx, `ALTER TABLE traxio.postback_logs DELETE WHERE id = ? SETTINGS mutations_sync = 1`, id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось удалить постбэк: " + err.Error()})
+		return
+	}
+	if clickID != "" {
+		_ = s.store.CH.Exec(ctx, `ALTER TABLE traxio.conversions DELETE WHERE click_id = ? AND status = ? SETTINGS mutations_sync = 1`, clickID, status)
+	}
+	s.recordAudit(ctx, r, "delete_postback", id, fmt.Sprintf("click_id=%s status=%s", clickID, status))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deletedClickId": clickID})
 }
 
 func (s *Server) handleUpdateCosts(w http.ResponseWriter, r *http.Request) {

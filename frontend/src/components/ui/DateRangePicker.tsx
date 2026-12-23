@@ -3,10 +3,71 @@ import { createPortal } from 'react-dom'
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { lockBodyScroll } from '../../utils/scrollLock'
 
+export type DatePresetKey =
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | '30d'
+  | 'this_month'
+  | 'prev_month'
+  | 'custom'
+
 export interface DateRange {
   from: string
   to: string
   presetLabel?: string
+  presetKey?: DatePresetKey
+}
+
+export function buildDatePreset(key: Exclude<DatePresetKey, 'custom'>, now = new Date()): DateRange {
+  const today = new Date(now)
+  const yesterday = addDays(today, -1)
+  const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1)
+  const prevMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1)
+  const prevMonthEnd = new Date(today.getFullYear(), today.getMonth(), 0)
+  switch (key) {
+    case 'today':
+      return { from: toISO(today), to: toISO(today), presetLabel: 'Сегодня', presetKey: 'today' }
+    case 'yesterday':
+      return { from: toISO(yesterday), to: toISO(yesterday), presetLabel: 'Вчера', presetKey: 'yesterday' }
+    case '7d':
+      return { from: toISO(addDays(today, -6)), to: toISO(today), presetLabel: '7 дней', presetKey: '7d' }
+    case '30d':
+      return { from: toISO(addDays(today, -29)), to: toISO(today), presetLabel: '30 дней', presetKey: '30d' }
+    case 'this_month':
+      return { from: toISO(startOfMonth), to: toISO(today), presetLabel: 'Этот месяц', presetKey: 'this_month' }
+    case 'prev_month':
+      return { from: toISO(prevMonthStart), to: toISO(prevMonthEnd), presetLabel: 'Прошлый мес.', presetKey: 'prev_month' }
+  }
+}
+
+/**
+ * Re-computes relative presets ("Сегодня", "7 дней", etc.) against the current day
+ * on reload so users always land on fresh "Сегодня" stats even days later,
+ * while preserving exact dates when a custom day/range was chosen.
+ */
+export function resolveStoredDateRange(saved: Partial<DateRange> | null): DateRange {
+  if (!saved) return buildDatePreset('today')
+  if (saved.presetKey && saved.presetKey !== 'custom') {
+    return buildDatePreset(saved.presetKey)
+  }
+  // Legacy stored label compatibility
+  if (!saved.presetKey && saved.presetLabel) {
+    const legacyMap: Record<string, Exclude<DatePresetKey, 'custom'>> = {
+      Сегодня: 'today',
+      Вчера: 'yesterday',
+      '7 дней': '7d',
+      '30 дней': '30d',
+      'Этот месяц': 'this_month',
+      'Прошлый мес.': 'prev_month',
+    }
+    const mapped = legacyMap[saved.presetLabel]
+    if (mapped) return buildDatePreset(mapped)
+  }
+  if (saved.from && saved.to) {
+    return { from: saved.from, to: saved.to, presetKey: 'custom' }
+  }
+  return buildDatePreset('today')
 }
 
 interface DateRangePickerProps {
@@ -167,21 +228,17 @@ export function DateRangePicker({ value, onChange, className = '', fullWidth = f
     }
   }, [open])
 
-  const presets = useMemo(() => {
-    const today = new Date()
-    const yesterday = addDays(today, -1)
-    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1)
-    const prevMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1)
-    const prevMonthEnd = new Date(today.getFullYear(), today.getMonth(), 0)
-    return [
-      { label: 'Сегодня', from: toISO(today), to: toISO(today) },
-      { label: 'Вчера', from: toISO(yesterday), to: toISO(yesterday) },
-      { label: '7 дней', from: toISO(addDays(today, -6)), to: toISO(today) },
-      { label: '30 дней', from: toISO(addDays(today, -29)), to: toISO(today) },
-      { label: 'Этот месяц', from: toISO(startOfMonth), to: toISO(today) },
-      { label: 'Прошлый мес.', from: toISO(prevMonthStart), to: toISO(prevMonthEnd) },
-    ]
-  }, [])
+  const presets = useMemo(
+    () => [
+      { key: 'today' as const, ...buildDatePreset('today') },
+      { key: 'yesterday' as const, ...buildDatePreset('yesterday') },
+      { key: '7d' as const, ...buildDatePreset('7d') },
+      { key: '30d' as const, ...buildDatePreset('30d') },
+      { key: 'this_month' as const, ...buildDatePreset('this_month') },
+      { key: 'prev_month' as const, ...buildDatePreset('prev_month') },
+    ],
+    [],
+  )
 
   const calendarDays = useMemo(() => {
     const firstDay = new Date(viewYear, viewMonth, 1)
@@ -251,10 +308,10 @@ export function DateRangePicker({ value, onChange, className = '', fullWidth = f
           const active = draftFrom === p.from && draftTo === p.to
           return (
             <button
-              key={p.label}
+              key={p.key}
               type="button"
               onClick={() => {
-                onChange({ from: p.from, to: p.to, presetLabel: p.label })
+                onChange({ from: p.from, to: p.to, presetLabel: p.presetLabel, presetKey: p.key })
                 setOpen(false)
               }}
               className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-[12px] sm:text-[11.5px] font-medium transition-colors cursor-pointer ${
@@ -263,7 +320,7 @@ export function DateRangePicker({ value, onChange, className = '', fullWidth = f
                   : 'bg-[#111622] border border-[#1E2638] text-slate-300 hover:border-[#3B82F6]/50 hover:text-white'
               }`}
             >
-              {p.label}
+              {p.presetLabel}
             </button>
           )
         })}
@@ -350,7 +407,7 @@ export function DateRangePicker({ value, onChange, className = '', fullWidth = f
         <button
           type="button"
           onClick={() => {
-            onChange({ from: draftFrom, to: draftTo })
+            onChange({ from: draftFrom, to: draftTo, presetKey: 'custom' })
             setOpen(false)
           }}
           className="inline-flex items-center justify-center h-10 sm:h-8 px-5 sm:px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-[13px] sm:text-[12px] leading-none font-medium text-white cursor-pointer"

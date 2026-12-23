@@ -195,10 +195,15 @@ function computeMetricValue(
       return { text: fmtInt(rejected), tone: rejected > 0 ? 'red' : 'default' }
     case 'trash':
       return { text: fmtInt(trash) }
-    case 'approve_pct':
-      return { text: sales + rejected > 0 ? `${((sales / (sales + rejected)) * 100).toFixed(1)}%` : '0%', tone: sales > 0 ? 'green' : 'default' }
+    case 'approve_pct': {
+      const confirmed = sales + deposits
+      return {
+        text: confirmed + rejected > 0 ? `${((confirmed / (confirmed + rejected)) * 100).toFixed(1)}%` : '0%',
+        tone: confirmed > 0 ? 'green' : 'default',
+      }
+    }
     case 'cr':
-      return { text: unique > 0 ? `${((conversions / safeUnique) * 100).toFixed(2)}%` : '0%' }
+      return { text: clicks > 0 ? `${((conversions / safeClicks) * 100).toFixed(2)}%` : '0%' }
     case 'cr_sales':
       return { text: unique > 0 ? `${((sales / safeUnique) * 100).toFixed(2)}%` : '0%' }
     case 'cr_deposits':
@@ -208,7 +213,7 @@ function computeMetricValue(
     case 'cr_regs':
       return { text: unique > 0 ? `${((regs / safeUnique) * 100).toFixed(2)}%` : '0%' }
     case 'ucr':
-      return { text: unique > 0 ? `${((regs / safeUnique) * 100).toFixed(2)}%` : '0%' }
+      return { text: unique > 0 ? `${((conversions / safeUnique) * 100).toFixed(2)}%` : '0%' }
     case 'cr_regs_to_deps':
       return { text: regs > 0 ? `${((deposits / regs) * 100).toFixed(1)}%` : '0%' }
     case 'lp_views':
@@ -250,7 +255,7 @@ function computeMetricValue(
     case 'ucpc':
       return { text: unique > 0 ? `$${(cost / safeUnique).toFixed(3)}` : '$0' }
     case 'ecpc':
-      return { text: clicks > 0 ? `$${((cost / safeClicks) * 1000).toFixed(2)}` : '$0' }
+      return { text: clicks > 0 ? `$${(cost / safeClicks).toFixed(3)}` : '$0' }
     case 'cpl':
       return { text: leads > 0 ? `$${(cost / leads).toFixed(2)}` : '$0' }
     case 'cps':
@@ -272,9 +277,9 @@ function computeMetricValue(
     case 'epc_hold':
       return { text: clicks > 0 ? `$${(Math.max(revAll - revenue, 0) / safeClicks).toFixed(3)}` : '$0' }
     case 'ecpm_confirmed':
-      return { text: clicks > 0 ? `$${((profit / safeClicks) * 1000).toFixed(2)}` : '$0' }
+      return { text: clicks > 0 ? `$${((revenue / safeClicks) * 1000).toFixed(2)}` : '$0' }
     case 'ecpm_all':
-      return { text: clicks > 0 ? `$${(((revAll - cost) / safeClicks) * 1000).toFixed(2)}` : '$0' }
+      return { text: clicks > 0 ? `$${((revAll / safeClicks) * 1000).toFixed(2)}` : '$0' }
     case 'ec_confirmed':
       return { text: conversions > 0 ? `$${(revenue / safeConv).toFixed(2)}` : '$0' }
     case 'ec_all':

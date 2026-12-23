@@ -127,6 +127,7 @@ func (s *Server) setupRoutes() {
 		api.Get("/logs", s.handleLogs)
 		api.Get("/logs/stream", s.handleLogsSSE)
 		api.Get("/postbacks", s.handleListPostbackLogs)
+		api.Delete("/postbacks/{id}", s.handleDeletePostbackLog)
 		api.Post("/costs/update", s.handleUpdateCosts)
 		api.Get("/botdb/status", s.handleBotDBStatus)
 		api.Post("/botdb/refresh", s.handleBotDBRefresh)
@@ -554,12 +555,32 @@ func (s *Server) handleReportQuery(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	logs, err := s.analytics.GetRecentLogs(r.Context(), q.Get("campaignId"), q.Get("verdict"), q.Get("search"), 100)
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	logs, total, err := s.analytics.GetLogsPaged(
+		r.Context(),
+		q.Get("campaignId"),
+		q.Get("verdict"),
+		q.Get("search"),
+		q.Get("from"),
+		q.Get("to"),
+		limit,
+		offset,
+	)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, logs)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": logs,
+		"total": total,
+	})
 }
 
 func (s *Server) handleLogsSSE(w http.ResponseWriter, r *http.Request) {

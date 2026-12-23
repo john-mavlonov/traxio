@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2 } from 'lucide-react'
+import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2, Trash2 } from 'lucide-react'
 import { api, getAuthToken } from '../api/client'
 import type { ClickLogEntry } from '../types/traxio'
+import type { DateRange } from '../components/ui/DateRangePicker'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
+import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal'
 import {
   BrowserIcon,
   ConnectionIcon,
@@ -45,13 +47,21 @@ const DEFAULT_LOG_COLUMNS = [
   'latency',
 ]
 
-export function LogsPage() {
+interface LogsPageProps {
+  dateRange: DateRange
+  onNotify?: (text: string, type?: 'success' | 'error' | 'warning' | 'info') => void
+}
+
+export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
   const [viewMode, setViewMode] = useHashTab<'clicks' | 'postbacks'>('tab', 'clicks', LOG_TABS)
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'allowed' | 'blocked'>('all')
   const [quickFilter, setQuickFilter] = useState<'all' | 'clean' | 'bot' | 'proxy' | 'conv' | 'rev'>('all')
   const [search, setSearch] = useState('')
   const [logs, setLogs] = useState<ClickLogEntry[]>([])
+  const [totalLogs, setTotalLogs] = useState(0)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [postbacks, setPostbacks] = useState<any[]>([])
+  const [deletingPb, setDeletingPb] = useState<any | null>(null)
   const [selected, setSelected] = useState<ClickLogEntry | null>(null)
   const [liveConnected, setLiveConnected] = useState(false)
   const [colsOpen, setColsOpen] = useState(false)
@@ -59,7 +69,7 @@ export function LogsPage() {
 
   const colMap = new Map(LOG_COLUMNS.map((c) => [c.id, c]))
 
-  const loadLogs = () => {
+  const loadLogs = (append = false) => {
     if (viewMode === 'postbacks') {
       api
         .listPostbacks()
@@ -67,15 +77,32 @@ export function LogsPage() {
         .catch(() => {})
       return
     }
+    const offset = append ? logs.length : 0
+    if (append) setLoadingMore(true)
     api
-      .listLogs({ verdict: verdictFilter, search })
-      .then((list) => setLogs(Array.isArray(list) ? list : []))
+      .listLogs({
+        verdict: verdictFilter,
+        search,
+        from: dateRange.from,
+        to: dateRange.to,
+        limit: 100,
+        offset,
+      })
+      .then((res) => {
+        const items = Array.isArray(res) ? res : (res?.items ?? [])
+        const total = Array.isArray(res) ? res.length : Number(res?.total ?? items.length)
+        setLogs((prev) => (append ? [...prev, ...items] : items))
+        setTotalLogs(total)
+      })
       .catch(() => {})
+      .finally(() => {
+        if (append) setLoadingMore(false)
+      })
   }
 
   useEffect(() => {
-    loadLogs()
-  }, [viewMode, verdictFilter, search])
+    loadLogs(false)
+  }, [viewMode, verdictFilter, search, dateRange.from, dateRange.to])
 
   useEffect(() => {
     const token = getAuthToken()
@@ -86,7 +113,12 @@ export function LogsPage() {
     es.onmessage = (evt) => {
       try {
         const entry = JSON.parse(evt.data) as ClickLogEntry
-        setLogs((prev) => [entry, ...prev].slice(0, 200))
+        // Only prepend live clicks if today is inside the currently selected date range
+        const today = new Date().toISOString().slice(0, 10)
+        if (today >= dateRange.from && today <= dateRange.to) {
+          setLogs((prev) => [entry, ...prev].slice(0, 500))
+          setTotalLogs((t) => t + 1)
+        }
       } catch {
         // ignore ping
       }
@@ -95,7 +127,7 @@ export function LogsPage() {
       es.close()
       setLiveConnected(false)
     }
-  }, [])
+  }, [dateRange.from, dateRange.to])
 
   const renderLogCell = (col: string, entry: any) => {
     const isAllowed = entry.verdict === 'allowed'
@@ -206,9 +238,16 @@ export function LogsPage() {
         return (
           <td key={col} className="py-2.5 px-3 whitespace-nowrap">
             {isAllowed ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#10B981]/12 text-[#10B981] text-[11.5px] font-medium">
-                <ShieldCheck className="w-3 h-3" />
-                Пропущен
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#10B981]/12 text-[#10B981] text-[11.5px] font-medium">
+                  <ShieldCheck className="w-3 h-3" />
+                  Пропущен
+                </span>
+                {Boolean(entry.isProxy) && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium">
+                    VPN
+                  </span>
+                )}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F59E0B]/12 text-[#F59E0B] text-[11.5px] font-medium">
@@ -227,7 +266,7 @@ export function LogsPage() {
       case 'proxy':
         return (
           <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
-            {entry.verdict === 'proxy' ? 'Да' : 'Нет'}
+            {entry.isProxy || entry.verdict === 'proxy' ? 'Да' : 'Нет'}
           </td>
         )
       case 'destination':
@@ -402,20 +441,29 @@ export function LogsPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {viewMode === 'clicks' && (
-            <button
-              type="button"
-              onClick={() => setColsOpen(true)}
-              title="Настроить колонки таблицы"
-              className="inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] leading-none text-slate-300 hover:text-white transition-colors cursor-pointer"
-            >
-              <Settings2 className="w-4 h-4 text-[#60A5FA]" />
-              <span className="hidden sm:inline leading-none">Колонки</span>
-            </button>
+            <>
+              <span className="inline-flex items-center gap-1.5 h-8.5 px-3 rounded-lg bg-[#111622] border border-[#1E2638] text-[12px] text-slate-300">
+                <span className="text-slate-500">За период:</span>
+                <span className="font-mono font-semibold text-white tabular-nums">
+                  {totalLogs.toLocaleString('ru-RU')}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setColsOpen(true)}
+                title="Настроить колонки таблицы"
+                className="inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] leading-none text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <Settings2 className="w-4 h-4 text-[#60A5FA]" />
+                <span className="hidden sm:inline leading-none">Колонки</span>
+              </button>
+            </>
           )}
           <button
-            onClick={loadLogs}
+            type="button"
+            onClick={() => loadLogs(false)}
             title="Обновить"
             className="h-8.5 w-8.5 flex items-center justify-center rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#2C3752] text-slate-300 hover:text-white cursor-pointer"
           >
@@ -447,12 +495,13 @@ export function LogsPage() {
                   <th className="py-3 px-3 text-right whitespace-nowrap">Выплата</th>
                   <th className="py-3 px-3 whitespace-nowrap">HTTP</th>
                   <th className="py-3 px-4 whitespace-nowrap">URL / Детали</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">Действия</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1E2638]/70 font-mono">
                 {postbacks.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center font-sans text-slate-500">
+                    <td colSpan={8} className="py-10 text-center font-sans text-slate-500">
                       Постбэков пока нет — отправьте тестовый S2S Postback из деталей любого клика
                     </td>
                   </tr>
@@ -484,6 +533,17 @@ export function LogsPage() {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-slate-400 truncate max-w-[320px]">{pb.url}</td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          aria-label="Удалить постбэк"
+                          title="Удалить постбэк и конверсию из статистики"
+                          onClick={() => setDeletingPb(pb)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
                     </tr>
                   ))
                 )}
@@ -597,12 +657,49 @@ export function LogsPage() {
                       )
                     })
                   })()}
-                </tbody>
-              </table>
-            </div>
+              </tbody>
+            </table>
           </div>
+
+          {logs.length < totalLogs && (
+            <div className="flex items-center justify-center py-3 border-t border-[#1E2638] bg-[#0D111A]/40">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => loadLogs(true)}
+                className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#161C2C] hover:bg-[#1E2638] border border-[#2C3752] disabled:opacity-50 text-[12.5px] font-medium text-slate-200 cursor-pointer transition-colors"
+              >
+                {loadingMore
+                  ? 'Загрузка...'
+                  : `Загрузить ещё (показано ${logs.length.toLocaleString('ru-RU')} из ${totalLogs.toLocaleString('ru-RU')})`}
+              </button>
+            </div>
+          )}
         </div>
-      )}
+      </div>
+    )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingPb)}
+        title="Удалить постбэк и конверсию?"
+        description={
+          deletingPb
+            ? `Постбэк по клику ${deletingPb.clickId} (${deletingPb.status}, $${Number(deletingPb.payout ?? 0).toFixed(2)}) будет удалён из журнала и из статистики доходов ClickHouse.`
+            : ''
+        }
+        confirmLabel="Удалить навсегда"
+        onClose={() => setDeletingPb(null)}
+        onConfirm={async () => {
+          if (!deletingPb) return
+          try {
+            await api.deletePostback(deletingPb.id)
+            setPostbacks((prev) => prev.filter((x) => x.id !== deletingPb.id))
+            onNotify?.('Постбэк и конверсия удалены из статистики', 'success')
+          } catch (err) {
+            onNotify?.(err instanceof Error ? err.message : 'Ошибка удаления постбэка', 'error')
+          }
+        }}
+      />
 
       <ColumnsSelectorModal
         open={colsOpen}

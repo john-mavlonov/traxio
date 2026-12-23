@@ -310,34 +310,46 @@ func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr s
 }
 
 func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search string, limit int) ([]models.ClickEvent, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
+	items, _, err := s.GetLogsPaged(ctx, campaignID, verdict, search, "", "", limit, 0)
+	return items, err
+}
+
+func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search, fromStr, toStr string, limit, offset int) ([]models.ClickEvent, uint64, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	conds := []string{"1=1"}
 	args := []any{}
+	if fromStr != "" || toStr != "" {
+		fromT, toT, _ := s.ParseDateBoundsForSystemTZ(ctx, fromStr, toStr)
+		conds = append(conds, "c.ts >= ? AND c.ts <= ?")
+		args = append(args, fromT, toT)
+	}
 	if campaignID != "" && campaignID != "all" {
-		conds = append(conds, "campaign_id = ?")
+		conds = append(conds, "c.campaign_id = ?")
 		args = append(args, campaignID)
 	}
 	if verdict == "allowed" {
-		conds = append(conds, "verdict = 'allowed'")
+		conds = append(conds, "c.verdict = 'allowed'")
 	} else if verdict == "blocked" {
-		conds = append(conds, "verdict != 'allowed'")
+		conds = append(conds, "c.verdict != 'allowed'")
 	}
 	if strings.TrimSpace(search) != "" {
 		like := "%" + strings.TrimSpace(search) + "%"
 		conds = append(conds, "(c.click_id ILIKE ? OR c.ip ILIKE ? OR c.campaign_name ILIKE ? OR c.isp ILIKE ? OR c.country ILIKE ? OR c.sub_id_1 ILIKE ? OR c.sub_id_2 ILIKE ? OR c.sub_id_3 ILIKE ? OR c.sub_id_4 ILIKE ? OR c.sub_id_5 ILIKE ? OR c.keyword ILIKE ?)")
 		args = append(args, like, like, like, like, like, like, like, like, like, like, like)
 	}
-	args = append(args, limit)
 
 	sysLoc, _, _, _ := s.GetSystemTimezone(ctx)
-
 	whereClause := strings.Join(conds, " AND ")
-	whereClause = strings.ReplaceAll(whereClause, "campaign_id =", "c.campaign_id =")
-	whereClause = strings.ReplaceAll(whereClause, "verdict =", "c.verdict =")
-	whereClause = strings.ReplaceAll(whereClause, "verdict !=", "c.verdict !=")
 
+	var total uint64
+	_ = s.store.CH.QueryRow(ctx, fmt.Sprintf(`SELECT count() FROM traxio.clicks AS c WHERE %s`, whereClause), args...).Scan(&total)
+
+	queryArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
 		SELECT
 			c.click_id, c.ts, c.campaign_id, c.campaign_name, c.stream_id, c.stream_name,
@@ -346,6 +358,7 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 			c.device_type, c.device_model, c.os, c.browser, c.language,
 			c.user_agent, c.x_requested_with, c.referer, c.site,
 			c.sub_id_1, c.sub_id_2, c.sub_id_3, c.sub_id_4, c.sub_id_5, c.keyword,
+			c.is_bot, c.is_proxy,
 			c.verdict, c.verdict_reason, c.destination, c.cost, c.latency_ms, c.raw_request,
 			toUInt64(ifNull(cv.conv_cnt, 0)) AS conversions,
 			ifNull(cv.rev_conf, 0) AS revenue,
@@ -362,10 +375,10 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 		) AS cv ON c.click_id = cv.click_id
 		WHERE %s
 		ORDER BY c.ts DESC
-		LIMIT ?
-	`, whereClause), args...)
+		LIMIT ? OFFSET ?
+	`, whereClause), queryArgs...)
 	if err != nil {
-		return []models.ClickEvent{}, err
+		return []models.ClickEvent{}, total, err
 	}
 	defer rows.Close()
 
@@ -379,6 +392,7 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 			&ev.DeviceType, &ev.DeviceModel, &ev.OS, &ev.Browser, &ev.Language,
 			&ev.UserAgent, &ev.XRequestedWith, &ev.Referer, &ev.Site,
 			&ev.SubID1, &ev.SubID2, &ev.SubID3, &ev.SubID4, &ev.SubID5, &ev.Keyword,
+			&ev.IsBot, &ev.IsProxy,
 			&ev.Verdict, &ev.VerdictReason, &ev.Destination, &ev.Cost, &ev.LatencyMs, &ev.RawRequest,
 			&ev.Conversions, &ev.Revenue, &ev.ConversionStatus,
 		); err == nil {
@@ -387,7 +401,7 @@ func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search
 			out = append(out, ev)
 		}
 	}
-	return out, nil
+	return out, total, nil
 }
 
 type ReportRow struct {

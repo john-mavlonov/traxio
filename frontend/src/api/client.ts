@@ -107,6 +107,8 @@ export const api = {
       body: JSON.stringify({ kind, value }),
     }),
   listPostbacks: () => request<any[]>('/api/postbacks'),
+  deletePostback: (id: string) =>
+    request<{ ok: boolean }>(`/api/postbacks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateCosts: (payload: { campaignId: string; from: string; to: string; totalCost: number; subId1?: string }) =>
     request<{ ok: boolean; clicks: number; cpc: number }>('/api/costs/update', {
       method: 'POST',
@@ -293,11 +295,22 @@ export const api = {
       body: JSON.stringify({ ...payload, tzOffset: new Date().getTimezoneOffset() }),
     }),
 
-  listLogs: (params: { verdict?: string; search?: string }) => {
+  listLogs: (params: {
+    verdict?: string
+    search?: string
+    from?: string
+    to?: string
+    limit?: number
+    offset?: number
+  }) => {
     const qs = new URLSearchParams()
     if (params.verdict) qs.set('verdict', params.verdict)
     if (params.search) qs.set('search', params.search)
-    return request<ClickLogEntry[]>(`/api/logs?${qs.toString()}`)
+    if (params.from) qs.set('from', params.from)
+    if (params.to) qs.set('to', params.to)
+    if (params.limit) qs.set('limit', String(params.limit))
+    if (params.offset) qs.set('offset', String(params.offset))
+    return request<{ items: ClickLogEntry[]; total: number } | ClickLogEntry[]>(`/api/logs?${qs.toString()}`)
   },
 
   // Preferences & Settings

@@ -355,26 +355,29 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 		RawRequest:       captureRawHTTPRequest(r),
 	}
 
-	if det.IsBot {
-		ev.Verdict = "bot"
-		if det.BotReason != "" {
-			ev.VerdictReason = det.BotReason
-		}
-	} else if det.IsProxy {
-		ev.Verdict = "proxy"
-		if det.BotReason != "" {
-			ev.VerdictReason = det.BotReason
-		}
-	}
-
 	if matchedStream != nil {
 		ev.StreamID = matchedStream.ID
 		ev.Stream = matchedStream.Name
 		res.SchemaType = matchedStream.SchemaType
 		res.ActionType = matchedStream.ActionType
 
-		if matchedStream.Type == "forced" && (det.IsBot || det.IsProxy) && det.BotReason != "" {
-			ev.VerdictReason = det.BotReason
+		// Verdict reflects actual routing outcome:
+		// - forced stream or action (whitepage/404/nothing) -> cloaked/blocked ("bot" / "proxy" / "blocked")
+		// - regular/default stream to offer/landing/redirect -> "allowed" (is_bot / is_proxy flags still preserved!)
+		isCloaked := matchedStream.Type == "forced" || matchedStream.SchemaType == "action"
+		if isCloaked {
+			if det.IsBot {
+				ev.Verdict = "bot"
+			} else if det.IsProxy {
+				ev.Verdict = "proxy"
+			} else {
+				ev.Verdict = "blocked"
+			}
+			if (det.IsBot || det.IsProxy) && det.BotReason != "" {
+				ev.VerdictReason = det.BotReason
+			}
+		} else {
+			ev.Verdict = "allowed"
 		}
 
 		switch matchedStream.SchemaType {

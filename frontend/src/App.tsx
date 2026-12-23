@@ -25,7 +25,7 @@ import { DEFAULT_DASHBOARD_PREFS, type DashboardPreferences } from './data/dashb
 import { DEFAULT_FILTER_DICTIONARIES } from './data/filterDictionaries'
 import { api, getAuthToken, setAuthToken } from './api/client'
 import { ROUTE_STORAGE_KEY } from './hooks/useHashTab'
-import { DateRangePicker, type DateRange } from './components/ui/DateRangePicker'
+import { DateRangePicker, resolveStoredDateRange, type DateRange } from './components/ui/DateRangePicker'
 import type { SelectOption } from './components/ui/CustomSelect'
 import type { Campaign, NavSection, Stream } from './types/traxio'
 
@@ -44,11 +44,6 @@ const SECTION_TITLES: Record<NavSection, { title: string; subtitle: string }> = 
 
 const PREFS_STORAGE_KEY = 'traxio_dashboard_prefs_v1'
 const DICT_STORAGE_KEY = 'traxio_filter_dicts_v1'
-
-function todayISO() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 const VALID_SECTIONS: NavSection[] = [
   'dashboard',
@@ -111,14 +106,12 @@ export function App() {
     try {
       const saved = localStorage.getItem('traxio_date_range_v1')
       if (saved) {
-        const parsed = JSON.parse(saved) as DateRange
-        if (parsed && parsed.from && parsed.to) return parsed
+        return resolveStoredDateRange(JSON.parse(saved) as Partial<DateRange>)
       }
     } catch {
       // ignore
     }
-    const t = todayISO()
-    return { from: t, to: t, presetLabel: 'Сегодня' }
+    return resolveStoredDateRange(null)
   })
 
   const setDateRange = (next: DateRange) => {
@@ -133,28 +126,6 @@ export function App() {
   const [createCampOpen, setCreateCampOpen] = useState(false)
   const [updateInfo, setUpdateInfo] = useState<{ latest?: string; available?: boolean }>({})
   const [domainWarnings, setDomainWarnings] = useState<string[]>([])
-
-  useEffect(() => {
-    if (!authenticated) return
-    api
-      .getUpdateStatus()
-      .then((res) => {
-        if (res?.updateAvailable && res.latestVersion) {
-          setUpdateInfo({ available: true, latest: res.latestVersion })
-        }
-      })
-      .catch(() => {})
-    api
-      .listDomains()
-      .then((list) => {
-        if (!Array.isArray(list)) return
-        const bad = list
-          .filter((d) => d.status !== 'active' && d.sslStatus !== 'active')
-          .map((d) => d.name)
-        setDomainWarnings(bad)
-      })
-      .catch(() => {})
-  }, [authenticated])
 
   const [dashboardPrefs, setDashboardPrefs] = useState<DashboardPreferences>(() => {
     try {
@@ -186,6 +157,29 @@ export function App() {
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(initialRoute.campaignId)
   const [editingStreamId, setEditingStreamId] = useState<string | null>(initialRoute.streamId)
   const [toasts, setToasts] = useState<ToastItem[]>([])
+
+  useEffect(() => {
+    if (!authenticated) return
+    api
+      .getUpdateStatus()
+      .then((res) => {
+        if (res?.updateAvailable && res.latestVersion) {
+          setUpdateInfo({ available: true, latest: res.latestVersion })
+        }
+      })
+      .catch(() => {})
+    api
+      .listDomains()
+      .then((list) => {
+        if (!Array.isArray(list)) return
+        const bad = list
+          .filter((d: any) => d.status === 'error' || d.status === 'warning')
+          .map((d: any) => String(d.domain || d.name || ''))
+          .filter(Boolean)
+        setDomainWarnings(bad)
+      })
+      .catch(() => {})
+  }, [authenticated, domains])
 
   // Keep URL hash in sync with navigation so F5 reload & Back/Forward preserve exact page/campaign/stream/tab
   useEffect(() => {
@@ -680,7 +674,7 @@ export function App() {
           {activeSection === 'sources' && <SourcesPage onNotify={showToast} onDataChanged={syncAll} />}
           {activeSection === 'domains' && <DomainsPage onNotify={showToast} onDataChanged={syncAll} />}
           {activeSection === 'reports' && <ReportsPage dateRange={dateRange} />}
-          {activeSection === 'logs' && <LogsPage />}
+          {activeSection === 'logs' && <LogsPage dateRange={dateRange} onNotify={showToast} />}
           {activeSection === 'settings' && <SettingsPage onNotify={showToast} />}
         </main>
       </div>
