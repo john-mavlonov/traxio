@@ -324,7 +324,7 @@ func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search,
 	conds := []string{"1=1"}
 	args := []any{}
 	if fromStr != "" || toStr != "" {
-		fromT, toT, _ := s.ParseDateBoundsForSystemTZ(ctx, fromStr, toStr)
+		fromT, toT := s.ParseDateBoundsForSystemTZ(ctx, fromStr, toStr)
 		conds = append(conds, "c.ts >= ? AND c.ts <= ?")
 		args = append(args, fromT, toT)
 	}
