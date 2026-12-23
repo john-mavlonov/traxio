@@ -61,6 +61,16 @@ export function UpdatesPanel({
   const [githubToken, setGithubToken] = useState('')
   const [manualCmd, setManualCmd] = useState('')
   const [copiedCmd, setCopiedCmd] = useState(false)
+  const [agentStatus, setAgentStatus] = useState<{
+    configured: boolean
+    online: boolean
+    running: boolean
+    action?: string | null
+    tag?: string | null
+    exitCode?: number | null
+    logs?: string[]
+  } | null>(null)
+  const [pollingAgent, setPollingAgent] = useState(false)
 
   const syncFromResponse = (res: UpdateStatusData) => {
     setData(res)
@@ -69,12 +79,42 @@ export function UpdatesPanel({
     setIntervalMin(String(res.intervalMin || 10))
   }
 
+  const refreshAgentStatus = () => {
+    api
+      .getUpdaterAgentStatus()
+      .then((st) => {
+        setAgentStatus(st)
+        if (st.running) setPollingAgent(true)
+      })
+      .catch(() => {})
+  }
+
   useEffect(() => {
     api
       .getUpdateStatus()
       .then(syncFromResponse)
       .catch(() => {})
+    refreshAgentStatus()
   }, [])
+
+  useEffect(() => {
+    if (!pollingAgent) return
+    const timer = window.setInterval(() => {
+      api
+        .getUpdaterAgentStatus()
+        .then((st) => {
+          setAgentStatus(st)
+          if (!st.running) {
+            setPollingAgent(false)
+            api.getUpdateStatus().then(syncFromResponse).catch(() => {})
+          }
+        })
+        .catch(() => {
+          // Backend may be restarting during update; keep polling until it comes back
+        })
+    }, 1800)
+    return () => window.clearInterval(timer)
+  }, [pollingAgent])
 
   const handleCheckNow = async () => {
     setChecking(true)
@@ -118,7 +158,13 @@ export function UpdatesPanel({
   const handleApply = async (tag: string, action: 'update' | 'rollback') => {
     try {
       const res = await api.applyUpdate(tag, action)
-      setManualCmd(res.command)
+      if (res.triggered) {
+        setManualCmd('')
+        setPollingAgent(true)
+        refreshAgentStatus()
+      } else {
+        setManualCmd(res.command)
+      }
       onNotify?.(res.message, res.triggered ? 'success' : 'info')
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Ошибка запуска обновления', 'error')
@@ -156,6 +202,12 @@ export function UpdatesPanel({
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#10B981]/12 border border-[#10B981]/30 text-[#34D399] text-[11.5px] font-medium">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Актуальная версия
+                  </span>
+                )}
+                {agentStatus?.online && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#10B981]/10 border border-[#10B981]/25 text-[#34D399] text-[11px] font-medium">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+                    1-Click агент онлайн
                   </span>
                 )}
               </div>
@@ -280,6 +332,63 @@ export function UpdatesPanel({
         {data?.lastError && (
           <div className="p-3 rounded-xl bg-[#1A1610] border border-[#92400E]/45 text-[#F2DFC0] text-[12.5px]">
             {data.lastError}
+          </div>
+        )}
+
+        {/* 1-Click Agent Setup Hint (when agent not yet installed on server) */}
+        {agentStatus && !agentStatus.online && (
+          <div className="p-3.5 rounded-xl bg-[#0D121D] border border-[#1E2638] flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-[12.5px] font-medium text-slate-200">
+                Включите обновления в 1 клик прямо из браузера
+              </div>
+              <div className="text-[11.5px] text-slate-500">
+                Выполните один раз на сервере — установит локальный агент (порт 9912, только Docker-сеть):
+              </div>
+              <code className="block pt-1 font-mono text-[11.5px] text-[#93C5FD] truncate">
+                sudo bash /opt/traxio-src/deploy/install-updater-agent.sh
+              </code>
+            </div>
+            <button
+              type="button"
+              onClick={() => copyCommand('sudo bash /opt/traxio-src/deploy/install-updater-agent.sh')}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#111622] border border-[#2C3752] hover:border-[#3B82F6] text-[12px] text-slate-200 cursor-pointer shrink-0"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Копировать</span>
+            </button>
+          </div>
+        )}
+
+        {/* Live Updater Console (when running or finished with logs) */}
+        {agentStatus && (agentStatus.running || (agentStatus.logs && agentStatus.logs.length > 0)) && (
+          <div className="rounded-xl bg-[#0A0D14] border border-[#2C3752] overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[#1E2638] bg-[#0D111A]">
+              <div className="flex items-center gap-2 text-[12px] font-medium text-white">
+                <Terminal className="w-3.5 h-3.5 text-[#60A5FA]" />
+                <span>
+                  {agentStatus.running
+                    ? `Выполняется ${agentStatus.action || 'update'} ${agentStatus.tag || ''}...`
+                    : agentStatus.exitCode === 0
+                      ? `Готово: ${agentStatus.action || 'update'} ${agentStatus.tag || ''}`
+                      : `Завершено с кодом ${agentStatus.exitCode ?? '?'}`}
+                </span>
+              </div>
+              {!agentStatus.running && agentStatus.exitCode === 0 && (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="h-7 px-3 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#052E16] text-[11.5px] font-semibold cursor-pointer"
+                >
+                  Перезагрузить интерфейс
+                </button>
+              )}
+            </div>
+            <pre className="p-3.5 max-h-56 overflow-y-auto font-mono text-[11.5px] leading-relaxed text-slate-300 whitespace-pre-wrap break-words">
+              {(agentStatus.logs && agentStatus.logs.length > 0
+                ? agentStatus.logs.join('\n')
+                : 'Ожидание вывода агента...')}
+            </pre>
           </div>
         )}
 

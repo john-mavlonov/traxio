@@ -311,8 +311,24 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                     [
                       ['Тип устройства', <DeviceIcon key="dv" value={click.device} />],
                       ['Модель устройства', fmt(click.deviceModel)],
-                      ['Операционная система', <OSIcon key="os" value={click.os} />],
-                      ['Браузер', <BrowserIcon key="br" value={click.browser} />],
+                      [
+                        'Операционная система',
+                        <span key="os" className="inline-flex items-center gap-1.5">
+                          <OSIcon value={click.os} />
+                          {click.osVersion && (
+                            <span className="font-mono text-[11.5px] text-slate-300">{click.osVersion}</span>
+                          )}
+                        </span>,
+                      ],
+                      [
+                        'Браузер',
+                        <span key="br" className="inline-flex items-center gap-1.5">
+                          <BrowserIcon value={click.browser} />
+                          {click.browserVersion && (
+                            <span className="font-mono text-[11.5px] text-slate-300">{click.browserVersion}</span>
+                          )}
+                        </span>,
+                      ],
                       ['Язык браузера', fmt(click.language)],
                     ] as [string, React.ReactNode][]
                   ).map(([k, v]) => (

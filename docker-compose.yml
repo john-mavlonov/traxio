@@ -79,6 +79,10 @@ services:
       GEOIP_CITY_DB: "/app/storage/geoip/GeoLite2-City.mmdb"
       GEOIP_ASN_DB: "/app/storage/geoip/GeoLite2-ASN.mmdb"
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+      UPDATER_WEBHOOK_URL: "${UPDATER_WEBHOOK_URL:-}"
+      UPDATER_SECRET: "${UPDATER_SECRET:-}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - traxio_storage:/app/storage
 

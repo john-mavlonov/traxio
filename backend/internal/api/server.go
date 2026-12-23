@@ -187,6 +187,7 @@ func (s *Server) setupRoutes() {
 		api.Get("/settings", s.handleGetSettings)
 		api.Put("/settings", s.handleSaveSettings)
 		api.Get("/updates/status", s.handleGetUpdateStatus)
+		api.Get("/updates/agent-status", s.handleGetUpdaterAgentStatus)
 		api.Post("/updates/check", s.handleCheckUpdatesNow)
 		api.Put("/updates/config", s.handleSaveUpdateConfig)
 		api.Post("/updates/apply", s.handleApplyUpdate)
@@ -282,6 +283,8 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 
 	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	w.Header().Set("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List")
+	w.Header().Set("Vary", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version")
 
 	// Execute routing result
 	if res.Landing != nil && (res.SchemaType == "landings_offers" || res.ActionType == "local_whitepage") {
@@ -534,18 +537,19 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleReportQuery(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		G1       string `json:"g1"`
-		G2       string `json:"g2"`
-		G3       string `json:"g3"`
-		From     string `json:"from"`
-		To       string `json:"to"`
-		TzOffset int    `json:"tzOffset"`
+		G1       string                   `json:"g1"`
+		G2       string                   `json:"g2"`
+		G3       string                   `json:"g3"`
+		From     string                   `json:"from"`
+		To       string                   `json:"to"`
+		TzOffset int                      `json:"tzOffset"`
+		Filters  []analytics.ReportFilter `json:"filters"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
-	rows, ms, err := s.analytics.QueryReport(r.Context(), body.G1, body.G2, body.G3, body.From, body.To, body.TzOffset)
+	rows, ms, err := s.analytics.QueryReport(r.Context(), body.G1, body.G2, body.G3, body.From, body.To, body.TzOffset, body.Filters)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

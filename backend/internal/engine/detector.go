@@ -26,12 +26,17 @@ type DetectedContext struct {
 	ISP            string
 	MobileOperator string
 	ConnectionType string
-	DeviceType     string
-	DeviceModel    string
-	OS             string
-	Browser        string
-	Language       string
-	UserAgent      string
+	DeviceType      string
+	DeviceModel     string
+	OS              string
+	OSVersion       string
+	Browser         string
+	BrowserVersion  string
+	Language        string
+	AcceptLanguage  string
+	GeoLangMismatch bool
+	Headers         http.Header
+	UserAgent       string
 	XRequestedWith string
 	Referer        string
 	Site           string
@@ -255,6 +260,8 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		OS:             UnknownValue,
 		Browser:        UnknownValue,
 		Language:       parseLanguage(r.Header.Get("Accept-Language")),
+		AcceptLanguage: r.Header.Get("Accept-Language"),
+		Headers:        r.Header,
 		UserAgent:      ua,
 		XRequestedWith: strings.TrimSpace(r.Header.Get("X-Requested-With")),
 		Referer:        ref,
@@ -396,9 +403,11 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 			}
 		}
 		ctx.OS = detectOS(uaLower)
+		ctx.OSVersion = detectOSVersion(r, ua, ctx.OS)
 		ctx.Browser = detectBrowser(uaLower)
+		ctx.BrowserVersion = detectBrowserVersion(r, ua, ctx.Browser)
 		ctx.DeviceType = detectDeviceType(uaLower, ctx.OS)
-		ctx.DeviceModel = detectDeviceModel(ua, uaLower)
+		ctx.DeviceModel = detectDeviceModelEnhanced(r, ua, uaLower)
 
 		// Header anomaly / fingerprint checks for stealth bots & non-browser checkers
 		// Note: do NOT flag Chrome's normal Omnibox Sec-Purpose: prefetch as bot
@@ -464,6 +473,8 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 			break
 		}
 	}
+
+	ctx.GeoLangMismatch = isGeoLanguageMismatch(ctx.Country, ctx.AcceptLanguage)
 
 	// Risk Score calculation
 	if ctx.IsBot && ctx.RiskScore < 50 {

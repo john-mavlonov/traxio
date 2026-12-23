@@ -167,7 +167,9 @@ type ClickEvent struct {
 	DeviceType       string    `json:"device"`
 	DeviceModel      string    `json:"deviceModel"`
 	OS               string    `json:"os"`
+	OSVersion        string    `json:"osVersion"`
 	Browser          string    `json:"browser"`
+	BrowserVersion   string    `json:"browserVersion"`
 	Language         string    `json:"language"`
 	UserAgent        string    `json:"userAgent"`
 	XRequestedWith   string    `json:"xRequestedWith"`

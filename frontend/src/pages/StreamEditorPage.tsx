@@ -93,7 +93,7 @@ const UNIQUENESS_OPTIONS: SelectOption[] = [
   { value: 'global', label: 'Глобально по всем кампаниям' },
 ]
 
-const BOOLEAN_ONLY_FILTERS = new Set(['bot', 'proxy', 'spy_tools', 'empty_referrer'])
+const BOOLEAN_ONLY_FILTERS = new Set(['bot', 'proxy', 'spy_tools', 'empty_referrer', 'geo_lang_mismatch'])
 
 export function StreamEditorPage({
   campaign,

@@ -355,7 +355,7 @@ func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search,
 			c.click_id, c.ts, c.campaign_id, c.campaign_name, c.stream_id, c.stream_name,
 			c.domain, c.source_name,
 			c.ip, c.country, c.region, c.city, c.isp, c.mobile_operator, c.connection_type,
-			c.device_type, c.device_model, c.os, c.browser, c.language,
+			c.device_type, c.device_model, c.os, c.os_version, c.browser, c.browser_version, c.language,
 			c.user_agent, c.x_requested_with, c.referer, c.site,
 			c.sub_id_1, c.sub_id_2, c.sub_id_3, c.sub_id_4, c.sub_id_5, c.keyword,
 			c.is_bot, c.is_proxy,
@@ -389,7 +389,7 @@ func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search,
 			&ev.ClickID, &ev.Timestamp, &ev.CampaignID, &ev.Campaign, &ev.StreamID, &ev.Stream,
 			&ev.Domain, &ev.SourceName,
 			&ev.IP, &ev.Country, &ev.Region, &ev.City, &ev.ISP, &ev.MobileOperator, &ev.ConnectionType,
-			&ev.DeviceType, &ev.DeviceModel, &ev.OS, &ev.Browser, &ev.Language,
+			&ev.DeviceType, &ev.DeviceModel, &ev.OS, &ev.OSVersion, &ev.Browser, &ev.BrowserVersion, &ev.Language,
 			&ev.UserAgent, &ev.XRequestedWith, &ev.Referer, &ev.Site,
 			&ev.SubID1, &ev.SubID2, &ev.SubID3, &ev.SubID4, &ev.SubID5, &ev.Keyword,
 			&ev.IsBot, &ev.IsProxy,
@@ -404,15 +404,25 @@ func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search,
 	return out, total, nil
 }
 
+type ReportFilter struct {
+	Field string `json:"field"`
+	Op    string `json:"op"` // eq | neq | contains | not_contains
+	Value string `json:"value"`
+}
+
 type ReportRow struct {
 	Group       string  `json:"group"`
 	Clicks      uint64  `json:"clicks"`
 	Unique      uint64  `json:"unique"`
+	Bots        uint64  `json:"bots"`
 	BotsPercent float64 `json:"botsPercent"`
+	Proxies     uint64  `json:"proxies"`
 	LPCTR       float64 `json:"lpCtr"`
 	Leads       uint64  `json:"leads"`
 	CR          float64 `json:"cr"`
+	UCR         float64 `json:"ucr"`
 	EPC         float64 `json:"epc"`
+	ECPM        float64 `json:"ecpm"`
 	Cost        float64 `json:"cost"`
 	Revenue     float64 `json:"revenue"`
 	Profit      float64 `json:"profit"`
@@ -422,13 +432,19 @@ type ReportRow struct {
 var reportGroupCols = map[string]string{
 	"Кампания":           "campaign_name",
 	"Страна":             "country",
+	"Регион":             "region",
+	"Город":              "city",
 	"Поток":              "stream_name",
 	"Оффер":              "offer_name",
 	"Лендинг":            "landing_name",
+	"Домен":              "domain",
+	"Источник":           "source_name",
 	"Устройство":         "device_type",
 	"Модель телефона":    "device_model",
+	"Тип соединения":     "connection_type",
 	"Провайдер / ISP":    "isp",
 	"Мобильный оператор": "mobile_operator",
+	"Язык":               "language",
 	"Sub ID 1":           "sub_id_1",
 	"Sub ID 2":           "sub_id_2",
 	"Sub ID 3":           "sub_id_3",
@@ -436,10 +452,13 @@ var reportGroupCols = map[string]string{
 	"Sub ID 5":           "sub_id_5",
 	"Keyword":            "keyword",
 	"Браузер":            "browser",
+	"Версия браузера":    "browser_version",
 	"ОС":                 "os",
+	"Версия ОС":          "os_version",
+	"Вердикт":            "verdict",
 }
 
-func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr string, tzOffsetMin int) ([]ReportRow, int64, error) {
+func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr string, tzOffsetMin int, filters []ReportFilter) ([]ReportRow, int64, error) {
 	start := time.Now()
 	_, sysOffMin, _, _ := s.GetSystemTimezone(ctx)
 	from, to := parseDateBounds(fromStr, toStr, sysOffMin)
@@ -455,12 +474,65 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 	}
 	groupExpr := "concatWithSeparator(' → ', " + strings.Join(cols, ", ") + ")"
 
+	conds := []string{"c.ts >= ? AND c.ts <= ?"}
+	args := []any{from, to}
+	for _, flt := range filters {
+		val := strings.TrimSpace(flt.Value)
+		if val == "" && flt.Field != "Бот" && flt.Field != "Прокси / VPN" {
+			continue
+		}
+		if flt.Field == "Бот" {
+			want := val == "1" || strings.EqualFold(val, "да") || strings.EqualFold(val, "true")
+			if flt.Op == "neq" {
+				want = !want
+			}
+			if want {
+				conds = append(conds, "c.is_bot = 1")
+			} else {
+				conds = append(conds, "c.is_bot = 0")
+			}
+			continue
+		}
+		if flt.Field == "Прокси / VPN" {
+			want := val == "1" || strings.EqualFold(val, "да") || strings.EqualFold(val, "true")
+			if flt.Op == "neq" {
+				want = !want
+			}
+			if want {
+				conds = append(conds, "c.is_proxy = 1")
+			} else {
+				conds = append(conds, "c.is_proxy = 0")
+			}
+			continue
+		}
+		colName, ok := reportGroupCols[flt.Field]
+		if !ok {
+			continue
+		}
+		switch flt.Op {
+		case "neq":
+			conds = append(conds, fmt.Sprintf("lower(c.%s) != lower(?)", colName))
+			args = append(args, val)
+		case "contains":
+			conds = append(conds, fmt.Sprintf("c.%s ILIKE ?", colName))
+			args = append(args, "%"+val+"%")
+		case "not_contains":
+			conds = append(conds, fmt.Sprintf("NOT (c.%s ILIKE ?)", colName))
+			args = append(args, "%"+val+"%")
+		default: // eq
+			conds = append(conds, fmt.Sprintf("lower(c.%s) = lower(?)", colName))
+			args = append(args, val)
+		}
+	}
+	whereClause := strings.Join(conds, " AND ")
+
 	rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
 		SELECT
 			%s AS grp,
 			count() AS clicks,
 			countIf(c.is_unique_campaign = 1) AS uniq,
 			countIf(c.is_bot = 1) AS bots,
+			countIf(c.is_proxy = 1) AS proxies,
 			countIf(c.lp_viewed = 1) AS lp_views,
 			sum(c.cost) AS cost,
 			toUInt64(sum(ifNull(cv.conv_cnt, 0))) AS leads,
@@ -474,11 +546,11 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 			FROM traxio.conversions
 			GROUP BY click_id
 		) AS cv ON c.click_id = cv.click_id
-		WHERE c.ts >= ? AND c.ts <= ?
+		WHERE %s
 		GROUP BY grp
 		ORDER BY clicks DESC
-		LIMIT 200
-	`, groupExpr), from, to)
+		LIMIT 300
+	`, groupExpr, whereClause), args...)
 	if err != nil {
 		return []ReportRow{}, time.Since(start).Milliseconds(), err
 	}
@@ -487,12 +559,16 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 	out := []ReportRow{}
 	for rows.Next() {
 		var r ReportRow
-		var bots, lpViews uint64
-		if err := rows.Scan(&r.Group, &r.Clicks, &r.Unique, &bots, &lpViews, &r.Cost, &r.Leads, &r.Revenue); err == nil {
+		var lpViews uint64
+		if err := rows.Scan(&r.Group, &r.Clicks, &r.Unique, &r.Bots, &r.Proxies, &lpViews, &r.Cost, &r.Leads, &r.Revenue); err == nil {
 			if r.Clicks > 0 {
-				r.BotsPercent = (float64(bots) / float64(r.Clicks)) * 100
+				r.BotsPercent = (float64(r.Bots) / float64(r.Clicks)) * 100
 				r.CR = (float64(r.Leads) / float64(r.Clicks)) * 100
 				r.EPC = r.Revenue / float64(r.Clicks)
+				r.ECPM = (r.Revenue / float64(r.Clicks)) * 1000
+			}
+			if r.Unique > 0 {
+				r.UCR = (float64(r.Leads) / float64(r.Unique)) * 100
 			}
 			r.Profit = r.Revenue - r.Cost
 			if r.Cost > 0 {

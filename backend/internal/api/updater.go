@@ -18,7 +18,7 @@ import (
 )
 
 // AppVersion is injected at build time via -ldflags="-X traxio/internal/api.AppVersion=v1.0.0"
-var AppVersion = "v1.0.26"
+var AppVersion = "v1.0.27"
 
 const DefaultUpdateRepoURL = "https://github.com/john-mavlonov/traxio"
 
@@ -565,6 +565,52 @@ func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		"command":   cmd,
 		"message":   fmt.Sprintf("Запущен процесс %s до %s (создаётся бэкап БД, перезапуск ~5 сек)", action, tag),
 	})
+}
+
+func (s *Server) handleGetUpdaterAgentStatus(w http.ResponseWriter, r *http.Request) {
+	webhookURL := strings.TrimSpace(os.Getenv("UPDATER_WEBHOOK_URL"))
+	if webhookURL == "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"configured": false,
+			"online":     false,
+			"running":    false,
+			"logs":       []string{},
+		})
+		return
+	}
+	statusURL := strings.TrimSuffix(webhookURL, "/apply")
+	statusURL = strings.TrimRight(statusURL, "/") + "/status"
+
+	req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, statusURL, nil)
+	if sec := strings.TrimSpace(os.Getenv("UPDATER_SECRET")); sec != "" {
+		req.Header.Set("X-Traxio-Updater-Secret", sec)
+	}
+	resp, err := (&http.Client{Timeout: 4 * time.Second}).Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"configured": true,
+			"online":     false,
+			"running":    false,
+			"error":      "Агент обновлений недоступен",
+			"logs":       []string{},
+		})
+		return
+	}
+	defer resp.Body.Close()
+
+	var agentData map[string]any
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&agentData); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"configured": true,
+			"online":     false,
+			"running":    false,
+			"logs":       []string{},
+		})
+		return
+	}
+	agentData["configured"] = true
+	agentData["online"] = resp.StatusCode == http.StatusOK
+	writeJSON(w, http.StatusOK, agentData)
 }
 
 func fetchGitHubTagDetails(ctx context.Context, apiBase, tagName, commitSHA, token string) (string, string) {

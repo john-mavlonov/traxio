@@ -289,7 +289,14 @@ export const api = {
     return request<any>(`/api/dashboard?${qs.toString()}`)
   },
 
-  queryReport: (payload: { g1: string; g2: string; g3: string; from: string; to: string }) =>
+  queryReport: (payload: {
+    g1: string
+    g2: string
+    g3: string
+    from: string
+    to: string
+    filters?: { field: string; op: string; value: string }[]
+  }) =>
     request<{ rows: any[]; queryMs: number }>('/api/reports/query', {
       method: 'POST',
       body: JSON.stringify({ ...payload, tzOffset: new Date().getTimezoneOffset() }),
@@ -344,4 +351,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ tag, action }),
     }),
+  getUpdaterAgentStatus: () =>
+    request<{
+      configured: boolean
+      online: boolean
+      running: boolean
+      action?: string | null
+      tag?: string | null
+      exitCode?: number | null
+      logs?: string[]
+      error?: string
+    }>('/api/updates/agent-status'),
 }

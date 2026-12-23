@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -62,6 +63,10 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 		return d.IsProxy
 	case "spy_tools":
 		return d.IsSpyTool
+	case "geo_lang_mismatch":
+		return d.GeoLangMismatch
+	case "http_header":
+		return matchHTTPHeaderRules(d.Headers, f.Value)
 	case "empty_referrer":
 		return d.IsEmptyReferer
 	case "country":
@@ -78,8 +83,12 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 		return matchList(d.DeviceModel, f.Tags, f.Value)
 	case "os":
 		return matchList(d.OS, f.Tags, f.Value)
+	case "os_version":
+		return matchVersionRule(d.OSVersion, f.Value)
 	case "browser":
 		return matchList(d.Browser, f.Tags, f.Value)
+	case "browser_version":
+		return matchVersionRule(d.BrowserVersion, f.Value)
 	case "isp":
 		return matchListContains(d.ISP, f.Tags, f.Value)
 	case "operator":
@@ -105,6 +114,14 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 		return matchPatternList(resolveCampaignParam(in.Campaign, in.Query, "sub_id_1", "", "sub_id_1", "sub1", "s1"), f.Value)
 	case "sub_id_2":
 		return matchPatternList(resolveCampaignParam(in.Campaign, in.Query, "sub_id_2", "", "sub_id_2", "sub2", "s2"), f.Value)
+	case "sub_id_3":
+		return matchPatternList(resolveCampaignParam(in.Campaign, in.Query, "sub_id_3", "", "sub_id_3", "sub3", "s3"), f.Value)
+	case "sub_id_4":
+		return matchPatternList(resolveCampaignParam(in.Campaign, in.Query, "sub_id_4", "", "sub_id_4", "sub4", "s4"), f.Value)
+	case "sub_id_5":
+		return matchPatternList(resolveCampaignParam(in.Campaign, in.Query, "sub_id_5", "", "sub_id_5", "sub5", "s5"), f.Value)
+	case "keyword":
+		return matchPatternList(resolveCampaignParam(in.Campaign, in.Query, "keyword", "", "keyword", "kw"), f.Value)
 	case "parameter":
 		return matchCustomParameter(in.Query, f.Value)
 	case "uniqueness":
@@ -330,4 +347,115 @@ func checkSchedule(raw string) bool {
 	start := sh*60 + sm
 	end := eh*60 + em
 	return cur >= start && cur <= end
+}
+
+// matchHTTPHeaderRules evaluates arbitrary HTTP header rules in format:
+//   "Header-Name: pattern" or "Header-Name=pattern" (comma or newline separated)
+// Supports @empty, @exists, *wildcards*, /regex/, and exact case-insensitive match.
+func matchHTTPHeaderRules(headers http.Header, raw string) bool {
+	if strings.TrimSpace(raw) == "" {
+		return true
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '\n' || r == '\r' || r == ','
+	})
+	hasValidRule := false
+	for _, part := range parts {
+		rule := strings.TrimSpace(part)
+		if rule == "" {
+			continue
+		}
+		sepIdx := strings.IndexAny(rule, ":=")
+		if sepIdx <= 0 {
+			continue
+		}
+		hasValidRule = true
+		hName := strings.TrimSpace(rule[:sepIdx])
+		pattern := strings.TrimSpace(rule[sepIdx+1:])
+		actual := ""
+		if headers != nil {
+			actual = strings.TrimSpace(headers.Get(hName))
+		}
+		if strings.EqualFold(pattern, "@exists") {
+			if actual != "" {
+				return true
+			}
+			continue
+		}
+		if matchPatternList(actual, pattern) {
+			return true
+		}
+	}
+	return !hasValidRule
+}
+
+// matchVersionRule supports numeric comparisons (>= 14, > 16.5, <= 13, < 15)
+// as well as wildcard/regex patterns (17.*, 14).
+func matchVersionRule(actualVer, raw string) bool {
+	if strings.TrimSpace(raw) == "" {
+		return true
+	}
+	actualNum, hasActual := parseVersionFloat(actualVer)
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '\n' || r == '\r' || r == ','
+	})
+	for _, p := range parts {
+		token := strings.TrimSpace(p)
+		if token == "" {
+			continue
+		}
+		for _, op := range []string{">=", "<=", ">", "<"} {
+			if strings.HasPrefix(token, op) {
+				targetStr := strings.TrimSpace(strings.TrimPrefix(token, op))
+				targetNum, ok := parseVersionFloat(targetStr)
+				if !ok || !hasActual {
+					goto nextToken
+				}
+				switch op {
+				case ">=":
+					if actualNum >= targetNum {
+						return true
+					}
+				case "<=":
+					if actualNum <= targetNum {
+						return true
+					}
+				case ">":
+					if actualNum > targetNum {
+						return true
+					}
+				case "<":
+					if actualNum < targetNum {
+						return true
+					}
+				}
+				goto nextToken
+			}
+		}
+		if matchPatternList(actualVer, token) {
+			return true
+		}
+	nextToken:
+	}
+	return false
+}
+
+func parseVersionFloat(s string) (float64, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	// Handle "10/11" -> 10, "17.5.1" -> 17.5
+	if idx := strings.Index(s, "/"); idx > 0 {
+		s = s[:idx]
+	}
+	dots := strings.Split(s, ".")
+	if len(dots) >= 2 {
+		s = dots[0] + "." + dots[1]
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
 }

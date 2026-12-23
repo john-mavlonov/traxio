@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Download, Play, Layers, ArrowUp, ArrowDown } from 'lucide-react'
+import { Download, Play, Layers, ArrowUp, ArrowDown, Filter, Plus, Trash2, Settings2 } from 'lucide-react'
 import { CustomSelect, type SelectOption } from '../components/ui/CustomSelect'
+import { ColumnsSelectorModal, useTableColumns, type ColumnDef } from '../components/ui/ColumnsSelectorModal'
 import type { DateRange } from '../components/ui/DateRangePicker'
 import { api } from '../api/client'
 
@@ -8,27 +9,44 @@ interface ReportRow {
   group: string
   clicks: number
   unique: number
+  bots: number
   botsPercent: number
+  proxies: number
   lpCtr: number
   leads: number
   cr: number
+  ucr: number
   epc: number
+  ecpm: number
   cost: number
   revenue: number
   profit: number
   roi: number
 }
 
-const GROUP_OPTIONS: SelectOption[] = [
+interface ReportFilterRow {
+  id: string
+  field: string
+  op: 'eq' | 'neq' | 'contains' | 'not_contains'
+  value: string
+}
+
+const GROUP_FIELDS = [
   'Кампания',
   'Страна',
+  'Регион',
+  'Город',
   'Поток',
   'Оффер',
   'Лендинг',
+  'Домен',
+  'Источник',
   'Устройство',
   'Модель телефона',
+  'Тип соединения',
   'Провайдер / ISP',
   'Мобильный оператор',
+  'Язык',
   'Sub ID 1',
   'Sub ID 2',
   'Sub ID 3',
@@ -36,18 +54,64 @@ const GROUP_OPTIONS: SelectOption[] = [
   'Sub ID 5',
   'Keyword',
   'Браузер',
+  'Версия браузера',
   'ОС',
-].map((g) => ({ value: g, label: g }))
+  'Версия ОС',
+  'Вердикт',
+]
+
+const GROUP_OPTIONS: SelectOption[] = GROUP_FIELDS.map((g) => ({ value: g, label: g }))
+const OPTIONAL_GROUP_OPTIONS: SelectOption[] = [
+  { value: '', label: '— Не группировать —' },
+  ...GROUP_OPTIONS,
+]
+
+const FILTER_FIELD_OPTIONS: SelectOption[] = [
+  ...GROUP_OPTIONS,
+  { value: 'Бот', label: 'Бот (Да / Нет)' },
+  { value: 'Прокси / VPN', label: 'Прокси / VPN (Да / Нет)' },
+]
+
+const OP_OPTIONS: SelectOption[] = [
+  { value: 'eq', label: 'Равно (=)' },
+  { value: 'neq', label: 'Не равно (≠)' },
+  { value: 'contains', label: 'Содержит' },
+  { value: 'not_contains', label: 'Не содержит' },
+]
+
+const REPORT_COLUMNS: ColumnDef[] = [
+  { id: 'clicks', label: 'Клики', align: 'right' },
+  { id: 'unique', label: 'Уники', align: 'right' },
+  { id: 'bots', label: 'Боты', align: 'right' },
+  { id: 'botsPercent', label: 'Боты %', align: 'right' },
+  { id: 'proxies', label: 'Прокси / VPN', align: 'right' },
+  { id: 'leads', label: 'Конверсии', align: 'right' },
+  { id: 'cr', label: 'CR', align: 'right' },
+  { id: 'ucr', label: 'uCR', align: 'right' },
+  { id: 'epc', label: 'EPC', align: 'right' },
+  { id: 'ecpm', label: 'eCPM', align: 'right' },
+  { id: 'cost', label: 'Расход', align: 'right' },
+  { id: 'revenue', label: 'Доход', align: 'right' },
+  { id: 'profit', label: 'Профит', align: 'right' },
+  { id: 'roi', label: 'ROI', align: 'right' },
+]
+
+const DEFAULT_REPORT_COLS = ['clicks', 'unique', 'botsPercent', 'leads', 'cr', 'ecpm', 'cost', 'revenue', 'profit', 'roi']
 
 export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
   const [g1, setG1] = useState('Кампания')
-  const [g2, setG2] = useState('Страна')
-  const [g3, setG3] = useState('Устройство')
+  const [g2, setG2] = useState('Sub ID 1')
+  const [g3, setG3] = useState('')
+  const [filters, setFilters] = useState<ReportFilterRow[]>([])
   const [rows, setRows] = useState<ReportRow[]>([])
   const [queryMs, setQueryMs] = useState(0)
   const [loading, setLoading] = useState(false)
   const [sortCol, setSortCol] = useState<keyof ReportRow>('clicks')
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc')
+  const [colsOpen, setColsOpen] = useState(false)
+  const [selectedCols, setSelectedCols] = useTableColumns('reports', DEFAULT_REPORT_COLS)
+
+  const colMap = new Map(REPORT_COLUMNS.map((c) => [c.id, c]))
 
   const toggleSort = (col: keyof ReportRow) => {
     if (sortCol === col) {
@@ -63,14 +127,17 @@ export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
       return sortDir === 'asc' ? a.group.localeCompare(b.group, 'ru') : b.group.localeCompare(a.group, 'ru')
     }
     return sortDir === 'asc'
-      ? Number(a[sortCol]) - Number(b[sortCol])
-      : Number(b[sortCol]) - Number(a[sortCol])
+      ? Number(a[sortCol] ?? 0) - Number(b[sortCol] ?? 0)
+      : Number(b[sortCol] ?? 0) - Number(a[sortCol] ?? 0)
   })
 
-  const runReport = () => {
+  const runReport = (overrideFilters?: ReportFilterRow[]) => {
+    const activeFilters = (overrideFilters ?? filters)
+      .filter((f) => f.value.trim() !== '' || f.field === 'Бот' || f.field === 'Прокси / VPN')
+      .map(({ field, op, value }) => ({ field, op, value }))
     setLoading(true)
     api
-      .queryReport({ g1, g2, g3, from: dateRange.from, to: dateRange.to })
+      .queryReport({ g1, g2, g3, from: dateRange.from, to: dateRange.to, filters: activeFilters })
       .then((res) => {
         setRows(Array.isArray(res.rows) ? res.rows : [])
         setQueryMs(res.queryMs ?? 0)
@@ -83,22 +150,96 @@ export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
     runReport()
   }, [dateRange.from, dateRange.to])
 
+  const addFilter = () => {
+    setFilters((prev) => [
+      ...prev,
+      { id: `rf-${Date.now()}`, field: 'Sub ID 1', op: 'eq', value: '' },
+    ])
+  }
+
+  const activeGroupsLabel = [g1, g2, g3].filter(Boolean).join(' → ') || 'Кампания'
+
+  const totals = rows.reduce(
+    (acc, r) => ({
+      clicks: acc.clicks + (r.clicks || 0),
+      unique: acc.unique + (r.unique || 0),
+      bots: acc.bots + (r.bots || 0),
+      proxies: acc.proxies + (r.proxies || 0),
+      leads: acc.leads + (r.leads || 0),
+      cost: acc.cost + (r.cost || 0),
+      revenue: acc.revenue + (r.revenue || 0),
+    }),
+    { clicks: 0, unique: 0, bots: 0, proxies: 0, leads: 0, cost: 0, revenue: 0 },
+  )
+  const totalProfit = totals.revenue - totals.cost
+  const totalSummary: ReportRow = {
+    group: 'Итого',
+    clicks: totals.clicks,
+    unique: totals.unique,
+    bots: totals.bots,
+    botsPercent: totals.clicks > 0 ? (totals.bots / totals.clicks) * 100 : 0,
+    proxies: totals.proxies,
+    lpCtr: 0,
+    leads: totals.leads,
+    cr: totals.clicks > 0 ? (totals.leads / totals.clicks) * 100 : 0,
+    ucr: totals.unique > 0 ? (totals.leads / totals.unique) * 100 : 0,
+    epc: totals.clicks > 0 ? totals.revenue / totals.clicks : 0,
+    ecpm: totals.clicks > 0 ? (totals.revenue / totals.clicks) * 1000 : 0,
+    cost: totals.cost,
+    revenue: totals.revenue,
+    profit: totalProfit,
+    roi: totals.cost > 0 ? (totalProfit / totals.cost) * 100 : 0,
+  }
+
+  const formatCell = (colId: string, r: ReportRow) => {
+    switch (colId) {
+      case 'clicks':
+        return { text: (r.clicks || 0).toLocaleString('ru-RU'), cls: 'text-white' }
+      case 'unique':
+        return { text: (r.unique || 0).toLocaleString('ru-RU'), cls: 'text-slate-300' }
+      case 'bots':
+        return { text: (r.bots || 0).toLocaleString('ru-RU'), cls: (r.bots || 0) > 0 ? 'text-[#F59E0B]' : 'text-slate-400' }
+      case 'botsPercent':
+        return { text: `${(r.botsPercent || 0).toFixed(1)}%`, cls: 'text-[#F59E0B]' }
+      case 'proxies':
+        return { text: (r.proxies || 0).toLocaleString('ru-RU'), cls: (r.proxies || 0) > 0 ? 'text-[#FBBF24]' : 'text-slate-400' }
+      case 'leads':
+        return { text: (r.leads || 0).toLocaleString('ru-RU'), cls: 'text-white' }
+      case 'cr':
+        return { text: `${(r.cr || 0).toFixed(2)}%`, cls: 'text-slate-300' }
+      case 'ucr':
+        return { text: `${(r.ucr || 0).toFixed(2)}%`, cls: 'text-slate-300' }
+      case 'epc':
+        return { text: `$${(r.epc || 0).toFixed(3)}`, cls: 'text-slate-300' }
+      case 'ecpm':
+        return { text: `$${(r.ecpm || 0).toFixed(2)}`, cls: 'text-[#60A5FA]' }
+      case 'cost':
+        return { text: `$${(r.cost || 0).toFixed(2)}`, cls: 'text-slate-300' }
+      case 'revenue':
+        return { text: `$${(r.revenue || 0).toFixed(2)}`, cls: 'text-white' }
+      case 'profit':
+        return {
+          text: `${(r.profit || 0) >= 0 ? '+' : '-'}$${Math.abs(r.profit || 0).toFixed(2)}`,
+          cls: (r.profit || 0) >= 0 ? 'text-[#10B981] font-semibold' : 'text-[#F43F5E] font-semibold',
+        }
+      case 'roi':
+        return {
+          text: `${(r.roi || 0) >= 0 ? '+' : ''}${(r.roi || 0).toFixed(1)}%`,
+          cls: (r.roi || 0) >= 0 ? 'text-[#10B981]' : 'text-[#F43F5E]',
+        }
+      default:
+        return { text: '—', cls: 'text-slate-400' }
+    }
+  }
+
   const exportCsv = () => {
-    const header = ['Группа', 'Клики', 'Уники', 'Боты %', 'Лиды', 'CR', 'Расход', 'Доход', 'Профит', 'ROI']
+    const header = [activeGroupsLabel, ...selectedCols.map((id) => colMap.get(id)?.label ?? id)]
     const lines = [
-      header.join(','),
-      ...rows.map((r) =>
+      header.map((h) => `"${h.replace(/"/g, '""')}"`).join(','),
+      ...sortedRows.map((r) =>
         [
-          `"${r.group.replace(/"/g, '""')}"`,
-          r.clicks,
-          r.unique,
-          r.botsPercent.toFixed(1),
-          r.leads,
-          r.cr.toFixed(2),
-          r.cost.toFixed(2),
-          r.revenue.toFixed(2),
-          r.profit.toFixed(2),
-          r.roi.toFixed(1),
+          `"${r.group.replace(/__unknown__/g, 'Неизвестный').replace(/"/g, '""')}"`,
+          ...selectedCols.map((id) => `"${formatCell(id, r).text.replace(/"/g, '""')}"`),
         ].join(','),
       ),
     ]
@@ -106,84 +247,215 @@ export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `traxio-report-${dateRange.from}.csv`
+    a.download = `traxio-report-${dateRange.from}_${dateRange.to}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
 
   return (
     <div className="space-y-4">
-      <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          {[
-            { label: 'Группировка 1', value: g1, setter: setG1 },
-            { label: 'Группировка 2', value: g2, setter: setG2 },
-            { label: 'Группировка 3', value: g3, setter: setG3 },
-          ].map((g) => (
-            <div key={g.label} className="space-y-1 w-full sm:w-44">
+      <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 space-y-4">
+        {/* Groupings + Actions */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-3 flex-1 min-w-0">
+            <div className="space-y-1 w-full sm:w-44">
               <label className="flex items-center gap-1 text-[11.5px] text-slate-400">
                 <Layers className="w-3 h-3 text-slate-500" />
-                {g.label}
+                Группировка 1
               </label>
-              <CustomSelect value={g.value} options={GROUP_OPTIONS} onChange={g.setter} />
+              <CustomSelect searchable value={g1} options={GROUP_OPTIONS} onChange={setG1} />
             </div>
-          ))}
+            <div className="space-y-1 w-full sm:w-44">
+              <label className="flex items-center gap-1 text-[11.5px] text-slate-400">
+                <Layers className="w-3 h-3 text-slate-500" />
+                Группировка 2
+              </label>
+              <CustomSelect searchable value={g2} options={OPTIONAL_GROUP_OPTIONS} onChange={setG2} />
+            </div>
+            <div className="space-y-1 w-full sm:w-44">
+              <label className="flex items-center gap-1 text-[11.5px] text-slate-400">
+                <Layers className="w-3 h-3 text-slate-500" />
+                Группировка 3
+              </label>
+              <CustomSelect searchable value={g3} options={OPTIONAL_GROUP_OPTIONS} onChange={setG3} />
+            </div>
 
-          <button
-            onClick={runReport}
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-1.5 h-9.5 px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-white text-[13px] font-medium leading-none transition-colors cursor-pointer"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            <span className="leading-none">{loading ? 'Загрузка...' : 'Построить'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => runReport()}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-1.5 h-9.5 px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-white text-[13px] font-medium leading-none transition-colors cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span className="leading-none">{loading ? 'Загрузка...' : 'Построить'}</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] font-mono text-slate-500 mr-1">
+              ClickHouse: <span className="text-[#10B981]">{queryMs} мс</span>
+            </span>
+            <button
+              type="button"
+              onClick={addFilter}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] text-[#60A5FA] transition-colors cursor-pointer"
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span>Фильтр</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setColsOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] text-slate-300 hover:text-white transition-colors cursor-pointer"
+            >
+              <Settings2 className="w-3.5 h-3.5 text-[#60A5FA]" />
+              <span className="hidden sm:inline">Колонки</span>
+            </button>
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={rows.length === 0}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#2C3752] disabled:opacity-40 text-[12.5px] text-slate-300 hover:text-white transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="text-[12px] font-mono text-slate-500">
-            ClickHouse: <span className="text-[#10B981]">{queryMs} мс</span>
-          </span>
-          <button
-            onClick={exportCsv}
-            disabled={rows.length === 0}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#2C3752] disabled:opacity-40 text-[12.5px] text-slate-300 hover:text-white transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>CSV</span>
-          </button>
-        </div>
+        {/* Dynamic Report Filters (Keitaro-style) */}
+        {filters.length > 0 && (
+          <div className="pt-3 border-t border-[#1E2638] space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-slate-400">
+                Фильтры отчёта ({filters.length})
+              </span>
+              <button
+                type="button"
+                onClick={addFilter}
+                className="inline-flex items-center gap-1 text-[12px] text-[#60A5FA] hover:text-[#93C5FD] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Добавить условие
+              </button>
+            </div>
+            <div className="space-y-2">
+              {filters.map((f) => {
+                const isBool = f.field === 'Бот' || f.field === 'Прокси / VPN'
+                return (
+                  <div
+                    key={f.id}
+                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[200px_165px_1fr_36px] gap-2 items-center p-2.5 rounded-xl bg-[#0D121D] border border-[#1E2638]"
+                  >
+                    <CustomSelect
+                      searchable
+                      value={f.field}
+                      options={FILTER_FIELD_OPTIONS}
+                      onChange={(field) =>
+                        setFilters((prev) =>
+                          prev.map((x) =>
+                            x.id === f.id
+                              ? {
+                                  ...x,
+                                  field,
+                                  value: field === 'Бот' || field === 'Прокси / VPN' ? 'Да' : x.value,
+                                }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                    <CustomSelect
+                      value={f.op}
+                      options={isBool ? OP_OPTIONS.slice(0, 2) : OP_OPTIONS}
+                      onChange={(op) =>
+                        setFilters((prev) =>
+                          prev.map((x) => (x.id === f.id ? { ...x, op: op as ReportFilterRow['op'] } : x)),
+                        )
+                      }
+                    />
+                    {isBool ? (
+                      <CustomSelect
+                        value={f.value || 'Да'}
+                        options={[
+                          { value: 'Да', label: 'Да' },
+                          { value: 'Нет', label: 'Нет' },
+                        ]}
+                        onChange={(value) =>
+                          setFilters((prev) => prev.map((x) => (x.id === f.id ? { ...x, value } : x)))
+                        }
+                      />
+                    ) : (
+                      <input
+                        value={f.value}
+                        onChange={(e) =>
+                          setFilters((prev) =>
+                            prev.map((x) => (x.id === f.id ? { ...x, value: e.target.value } : x)),
+                          )
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') runReport()
+                        }}
+                        placeholder="Значение (напр. US, vvideo, Dating LP)..."
+                        className="w-full min-w-0 h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Удалить фильтр"
+                      onClick={() => {
+                        const next = filters.filter((x) => x.id !== f.id)
+                        setFilters(next)
+                        runReport(next)
+                      }}
+                      className="h-9 w-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
+      {/* Report Table */}
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                {(
-                  [
-                    { id: 'group', label: `${g1} → ${g2} → ${g3}`, align: 'left', px: 'px-4' },
-                    { id: 'clicks', label: 'Клики', align: 'right', px: 'px-3' },
-                    { id: 'unique', label: 'Уники', align: 'right', px: 'px-3' },
-                    { id: 'botsPercent', label: 'Боты %', align: 'right', px: 'px-3' },
-                    { id: 'leads', label: 'Лиды', align: 'right', px: 'px-3' },
-                    { id: 'cr', label: 'CR', align: 'right', px: 'px-3' },
-                    { id: 'cost', label: 'Расход', align: 'right', px: 'px-3' },
-                    { id: 'revenue', label: 'Доход', align: 'right', px: 'px-3' },
-                    { id: 'profit', label: 'Профит', align: 'right', px: 'px-3' },
-                    { id: 'roi', label: 'ROI', align: 'right', px: 'px-4' },
-                  ] as { id: keyof ReportRow; label: string; align: 'left' | 'right'; px: string }[]
-                ).map((c) => {
-                  const isSorted = sortCol === c.id
+                <th
+                  onClick={() => toggleSort('group')}
+                  className={`sticky left-0 z-10 bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 text-left whitespace-nowrap cursor-pointer select-none transition-colors ${
+                    sortCol === 'group' ? 'text-white' : 'hover:text-slate-200'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <span>{activeGroupsLabel}</span>
+                    {sortCol === 'group' &&
+                      (sortDir === 'desc' ? (
+                        <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                      ) : (
+                        <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                      ))}
+                  </span>
+                </th>
+                {selectedCols.map((colId) => {
+                  const col = colMap.get(colId)
+                  if (!col) return null
+                  const isSorted = sortCol === colId
                   return (
                     <th
-                      key={c.id}
-                      onClick={() => toggleSort(c.id)}
-                      className={`py-3 ${c.px} ${c.align === 'right' ? 'text-right' : 'text-left'} whitespace-nowrap cursor-pointer select-none transition-colors ${
+                      key={colId}
+                      onClick={() => toggleSort(colId as keyof ReportRow)}
+                      className={`py-3 px-3 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
                         isSorted ? 'text-white' : 'hover:text-slate-200'
                       }`}
                     >
-                      <span className={`inline-flex items-center gap-1 ${c.align === 'right' ? 'justify-end' : ''}`}>
-                        <span>{c.label}</span>
+                      <span className="inline-flex items-center justify-end gap-1">
+                        <span>{col.label}</span>
                         {isSorted &&
                           (sortDir === 'desc' ? (
                             <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
@@ -199,49 +471,57 @@ export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
             <tbody className="divide-y divide-[#1E2638]/70 text-[12.5px] font-mono tabular-nums">
               {sortedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-10 text-center font-sans text-[13px] text-slate-500">
-                    Нет данных за выбранный период
+                  <td colSpan={selectedCols.length + 1} className="py-10 text-center font-sans text-[13px] text-slate-500">
+                    Нет данных за выбранный период и фильтры
                   </td>
                 </tr>
               ) : (
-                sortedRows.map((r) => (
-                  <tr key={r.group} className="hover:bg-[#161C2C]/70 transition-colors">
-                    <td className="py-3 px-4 font-sans font-medium text-slate-200 whitespace-nowrap">
-                      {r.group.replace(/__unknown__/g, 'Неизвестный')}
+                <>
+                  {sortedRows.map((r) => (
+                    <tr key={r.group} className="hover:bg-[#161C2C]/70 transition-colors group">
+                      <td className="sticky left-0 z-10 bg-[#111622] group-hover:bg-[#161C2C] border-r border-[#1E2638]/70 py-3 px-4 font-sans font-medium text-slate-200 whitespace-nowrap transition-colors">
+                        {r.group.replace(/__unknown__/g, 'Неизвестный')}
+                      </td>
+                      {selectedCols.map((colId) => {
+                        const cell = formatCell(colId, r)
+                        return (
+                          <td key={colId} className={`py-3 px-3 text-right whitespace-nowrap ${cell.cls}`}>
+                            {cell.text}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                  {/* Totals Summary Row */}
+                  <tr className="bg-[#0D111A]/90 border-t-2 border-[#2C3752] font-semibold">
+                    <td className="sticky left-0 z-10 bg-[#0D111A] border-r border-[#1E2638]/70 py-3 px-4 font-sans text-white whitespace-nowrap">
+                      Итого ({sortedRows.length})
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-200">{r.clicks.toLocaleString('ru-RU')}</td>
-                    <td className="py-3 px-3 text-right text-slate-300">{r.unique.toLocaleString('ru-RU')}</td>
-                    <td className="py-3 px-3 text-right text-[#F59E0B]">{r.botsPercent.toFixed(1)}%</td>
-                    <td className="py-3 px-3 text-right text-slate-200">{r.leads}</td>
-                    <td className="py-3 px-3 text-right text-slate-300">{r.cr.toFixed(2)}%</td>
-                    <td className="py-3 px-3 text-right text-slate-400">${r.cost.toFixed(2)}</td>
-                    <td className="py-3 px-3 text-right text-slate-200">${r.revenue.toFixed(2)}</td>
-                    <td
-                      className={`py-3 px-3 text-right font-semibold ${
-                        r.profit >= 0 ? 'text-[#10B981]' : 'text-[#F43F5E]'
-                      }`}
-                    >
-                      {r.profit >= 0 ? '+' : '-'}${Math.abs(r.profit).toFixed(2)}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <span
-                        className={`inline-flex items-center justify-center min-w-[58px] px-2 py-0.5 rounded text-[11.5px] font-semibold ${
-                          r.roi >= 0
-                            ? 'bg-[#10B981]/12 text-[#10B981]'
-                            : 'bg-[#F43F5E]/12 text-[#F43F5E]'
-                        }`}
-                      >
-                        {r.roi >= 0 ? '+' : ''}
-                        {r.roi.toFixed(1)}%
-                      </span>
-                    </td>
+                    {selectedCols.map((colId) => {
+                      const cell = formatCell(colId, totalSummary)
+                      return (
+                        <td key={colId} className={`py-3 px-3 text-right whitespace-nowrap ${cell.cls}`}>
+                          {cell.text}
+                        </td>
+                      )
+                    })}
                   </tr>
-                ))
+                </>
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      <ColumnsSelectorModal
+        open={colsOpen}
+        title="Выбор колонок — Отчёты"
+        allColumns={REPORT_COLUMNS}
+        selectedIds={selectedCols}
+        defaultIds={DEFAULT_REPORT_COLS}
+        onClose={() => setColsOpen(false)}
+        onApply={setSelectedCols}
+      />
     </div>
   )
 }
