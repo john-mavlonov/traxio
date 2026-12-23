@@ -297,6 +297,31 @@ export function App() {
         })
       })
       .catch(() => {})
+    api
+      .listLiveDictionaries()
+      .then((live) => {
+        if (!live || typeof live !== 'object') return
+        setDictionaries((prev) => {
+          const next = { ...prev }
+          for (const [key, vals] of Object.entries(live)) {
+            if (!Array.isArray(vals) || vals.length === 0) continue
+            const cur = next[key] ?? []
+            const existingLower = new Set(cur.map((x) => x.value.toLowerCase()))
+            const additions: SelectOption[] = []
+            for (const v of vals) {
+              const clean = String(v || '').trim()
+              if (!clean || existingLower.has(clean.toLowerCase())) continue
+              existingLower.add(clean.toLowerCase())
+              additions.push({ value: clean, label: clean, badge: 'Трафик' })
+            }
+            if (additions.length > 0) {
+              next[key] = [...cur, ...additions]
+            }
+          }
+          return next
+        })
+      })
+      .catch(() => {})
   }
 
   useEffect(() => {
@@ -668,12 +693,22 @@ export function App() {
             />
           )}
 
-          {activeSection === 'landings' && <LandingsPage onNotify={showToast} onDataChanged={syncAll} />}
-          {activeSection === 'offers' && <OffersPage onNotify={showToast} onDataChanged={syncAll} />}
-          {activeSection === 'networks' && <NetworksPage onNotify={showToast} onDataChanged={syncAll} />}
-          {activeSection === 'sources' && <SourcesPage onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'landings' && <LandingsPage dateRange={dateRange} onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'offers' && <OffersPage dateRange={dateRange} onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'networks' && <NetworksPage dateRange={dateRange} onNotify={showToast} onDataChanged={syncAll} />}
+          {activeSection === 'sources' && <SourcesPage dateRange={dateRange} onNotify={showToast} onDataChanged={syncAll} />}
           {activeSection === 'domains' && <DomainsPage onNotify={showToast} onDataChanged={syncAll} />}
-          {activeSection === 'reports' && <ReportsPage dateRange={dateRange} />}
+          {activeSection === 'reports' && (
+            <ReportsPage
+              dateRange={dateRange}
+              dictionaries={dictionaries}
+              campaigns={campaigns}
+              offers={offers}
+              landings={landings}
+              sources={sources}
+              domains={domains}
+            />
+          )}
           {activeSection === 'logs' && <LogsPage dateRange={dateRange} onNotify={showToast} />}
           {activeSection === 'settings' && <SettingsPage onNotify={showToast} />}
         </main>

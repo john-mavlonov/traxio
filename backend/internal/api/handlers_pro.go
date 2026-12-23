@@ -662,6 +662,96 @@ func (s *Server) handleQuickAddBotDB(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "alreadyExists": exists})
 }
 
+func (s *Server) handleCheckBotDB(w http.ResponseWriter, r *http.Request) {
+	ip := strings.TrimSpace(r.URL.Query().Get("ip"))
+	ua := strings.TrimSpace(r.URL.Query().Get("ua"))
+	ipBanned := false
+	uaBanned := false
+	if botDB := s.engine.Detector().BotDB; botDB != nil {
+		if ip != "" {
+			ipBanned = botDB.MatchCustomIP(ip)
+		}
+		if ua != "" {
+			uaBanned, _ = botDB.MatchCustomUA(ua)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"ip": ipBanned,
+		"ua": uaBanned,
+	})
+}
+
+func (s *Server) handleQuickRemoveBotDB(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Kind  string `json:"kind"` // "ua" | "ip"
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Value) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Укажите значение для удаления"})
+		return
+	}
+	val := strings.TrimSpace(body.Value)
+	key := "custom_bot_uas"
+	if body.Kind == "ip" {
+		key = "custom_bot_ips"
+	}
+
+	var existing string
+	_ = s.store.PG.QueryRow(r.Context(), `SELECT setting_value FROM system_settings WHERE setting_key=$1`, key).Scan(&existing)
+
+	lines := []string{}
+	for _, line := range strings.Split(existing, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.EqualFold(t, val) {
+			continue
+		}
+		lines = append(lines, t)
+	}
+	updatedRaw := strings.Join(lines, "\n")
+	_, _ = s.store.PG.Exec(r.Context(), `
+		INSERT INTO system_settings (setting_key, setting_value, updated_at)
+		VALUES ($1, $2, now())
+		ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = now()
+	`, key, updatedRaw)
+
+	s.LoadCustomBotDBFromPG(r.Context())
+	s.recordAudit(r.Context(), r, "quick_remove_bot", body.Kind, val)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kind": body.Kind, "value": val})
+}
+
+func (s *Server) handleListLiveDictionaries(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	queryDistinct := func(col string) []string {
+		rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
+			SELECT %s FROM traxio.clicks
+			WHERE %s != '' AND %s != '__unknown__'
+			GROUP BY %s
+			ORDER BY count() DESC
+			LIMIT 250
+		`, col, col, col, col))
+		if err != nil {
+			return []string{}
+		}
+		defer rows.Close()
+		out := []string{}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err == nil && strings.TrimSpace(v) != "" {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+
+	writeJSON(w, http.StatusOK, map[string][]string{
+		"region":       queryDistinct("region"),
+		"city":         queryDistinct("city"),
+		"device_model": queryDistinct("device_model"),
+		"isp":          queryDistinct("isp"),
+		"operator":     queryDistinct("mobile_operator"),
+	})
+}
+
 /* ==================== 2FA TOTP & AUDIT LOGS (#27) ==================== */
 func (s *Server) handle2FAStatus(w http.ResponseWriter, r *http.Request) {
 	var enabled bool

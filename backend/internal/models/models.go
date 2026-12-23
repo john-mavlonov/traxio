@@ -94,46 +94,84 @@ type Domain struct {
 }
 
 type Landing struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Type        string    `json:"type"`
-	Group       string    `json:"group"`
-	URL         string    `json:"url"`
-	StoragePath string    `json:"storagePath"`
-	SizeBytes   int64     `json:"sizeBytes"`
-	Clicks      uint64    `json:"clicks"`
-	LPClicks    uint64    `json:"lpClicks"`
-	LPCTR       float64   `json:"lpCtr"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Type         string    `json:"type"`
+	Group        string    `json:"group"`
+	URL          string    `json:"url"`
+	StoragePath  string    `json:"storagePath"`
+	SizeBytes    int64     `json:"sizeBytes"`
+	Clicks       uint64    `json:"clicks"`
+	UniqueClicks uint64    `json:"uniqueClicks"`
+	BotsCount    uint64    `json:"botsCount"`
+	BotsPercent  float64   `json:"botsPercent"`
+	LPClicks     uint64    `json:"lpClicks"`
+	LPCTR        float64   `json:"lpCtr"`
+	Leads        uint64    `json:"leads"`
+	CR           float64   `json:"cr"`
+	Cost         float64   `json:"cost"`
+	Revenue      float64   `json:"revenue"`
+	Profit       float64   `json:"profit"`
+	ROI          float64   `json:"roi"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 type Offer struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	NetworkID   *string `json:"networkId,omitempty"`
-	NetworkName string  `json:"network"`
-	URL         string  `json:"url"`
-	Country     string  `json:"country"`
-	Payout      float64 `json:"payout"`
-	DailyCap    int     `json:"dailyCap"`
-	Status      string  `json:"status"`
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	NetworkID    *string `json:"networkId,omitempty"`
+	NetworkName  string  `json:"network"`
+	URL          string  `json:"url"`
+	Country      string  `json:"country"`
+	Payout       float64 `json:"payout"`
+	DailyCap     int     `json:"dailyCap"`
+	Status       string  `json:"status"`
+	Clicks       uint64  `json:"clicks"`
+	UniqueClicks uint64  `json:"uniqueClicks"`
+	BotsCount    uint64  `json:"botsCount"`
+	BotsPercent  float64 `json:"botsPercent"`
+	Leads        uint64  `json:"leads"`
+	CR           float64 `json:"cr"`
+	Cost         float64 `json:"cost"`
+	Revenue      float64 `json:"revenue"`
+	Profit       float64 `json:"profit"`
+	ROI          float64 `json:"roi"`
 }
 
 type AffiliateNetwork struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	PostbackTemplate string `json:"postback"`
-	OfferParams      string `json:"offerParams"`
-	OffersCount      int    `json:"offers"`
-	Leads            uint64 `json:"leads"`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	PostbackTemplate string  `json:"postback"`
+	OfferParams      string  `json:"offerParams"`
+	OffersCount      int     `json:"offers"`
+	Clicks           uint64  `json:"clicks"`
+	UniqueClicks     uint64  `json:"uniqueClicks"`
+	BotsCount        uint64  `json:"botsCount"`
+	BotsPercent      float64 `json:"botsPercent"`
+	Leads            uint64  `json:"leads"`
+	CR               float64 `json:"cr"`
+	Cost             float64 `json:"cost"`
+	Revenue          float64 `json:"revenue"`
+	Profit           float64 `json:"profit"`
+	ROI              float64 `json:"roi"`
 }
 
 type TrafficSource struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	PostbackURL    string `json:"s2s"`
-	ParamsTemplate string `json:"params"`
-	CampaignsCount int    `json:"campaigns"`
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	PostbackURL    string  `json:"s2s"`
+	ParamsTemplate string  `json:"params"`
+	CampaignsCount int     `json:"campaigns"`
+	Clicks         uint64  `json:"clicks"`
+	UniqueClicks   uint64  `json:"uniqueClicks"`
+	BotsCount      uint64  `json:"botsCount"`
+	BotsPercent    float64 `json:"botsPercent"`
+	Leads          uint64  `json:"leads"`
+	CR             float64 `json:"cr"`
+	Cost           float64 `json:"cost"`
+	Revenue        float64 `json:"revenue"`
+	Profit         float64 `json:"profit"`
+	ROI            float64 `json:"roi"`
 }
 
 type CustomFilterOption struct {

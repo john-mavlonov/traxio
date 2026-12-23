@@ -533,7 +533,66 @@ func (s *Server) handleAddCustomDictionaryOption(w http.ResponseWriter, r *http.
 }
 
 /* ==================== LANDINGS (WITH ZIP UPLOAD) ==================== */
+type entityStatAgg struct {
+	clicks   uint64
+	unique   uint64
+	bots     uint64
+	lpClicks uint64
+	leads    uint64
+	cost     float64
+	revenue  float64
+}
+
+func (s *Server) loadEntityStats(ctx context.Context, groupCol, fromStr, toStr string) map[string]entityStatAgg {
+	out := make(map[string]entityStatAgg)
+	cond := fmt.Sprintf("c.%s != ''", groupCol)
+	args := []any{}
+	if fromStr != "" || toStr != "" {
+		fromT, toT := s.analytics.ParseDateBoundsForSystemTZ(ctx, fromStr, toStr)
+		cond += " AND c.ts >= ? AND c.ts <= ?"
+		args = append(args, fromT, toT)
+	}
+	rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
+		SELECT
+			c.%s AS k,
+			count() AS clicks,
+			countIf(c.is_unique_campaign = 1) AS uniq,
+			countIf(c.is_bot = 1) AS bots,
+			countIf(c.lp_clicked = 1) AS lp_clicks,
+			sum(c.cost) AS cost,
+			toUInt64(sum(ifNull(cv.conv_cnt, 0))) AS leads,
+			sum(ifNull(cv.rev_conf, 0)) AS rev
+		FROM traxio.clicks AS c
+		LEFT JOIN (
+			SELECT
+				click_id,
+				countIf(status IN ('lead','sale','approved','confirmed','deposit')) AS conv_cnt,
+				sumIf(payout, status IN ('sale','approved','confirmed','deposit')) AS rev_conf
+			FROM traxio.conversions
+			GROUP BY click_id
+		) AS cv ON c.click_id = cv.click_id
+		WHERE %s
+		GROUP BY k
+	`, groupCol, cond), args...)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var a entityStatAgg
+		if err := rows.Scan(&k, &a.clicks, &a.unique, &a.bots, &a.lpClicks, &a.cost, &a.leads, &a.revenue); err == nil {
+			out[k] = a
+		}
+	}
+	return out
+}
+
 func (s *Server) handleListLandings(w http.ResponseWriter, r *http.Request) {
+	fromStr := strings.TrimSpace(r.URL.Query().Get("from"))
+	toStr := strings.TrimSpace(r.URL.Query().Get("to"))
+	statsByID := s.loadEntityStats(r.Context(), "landing_id", fromStr, toStr)
+
 	rows, err := s.store.PG.Query(r.Context(), `SELECT id, name, landing_type, group_name, url, storage_path, size_bytes, updated_at FROM landings ORDER BY created_at DESC`)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -544,6 +603,24 @@ func (s *Server) handleListLandings(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var l models.Landing
 		if err := rows.Scan(&l.ID, &l.Name, &l.Type, &l.Group, &l.URL, &l.StoragePath, &l.SizeBytes, &l.UpdatedAt); err == nil {
+			if st, ok := statsByID[l.ID]; ok {
+				l.Clicks = st.clicks
+				l.UniqueClicks = st.unique
+				l.BotsCount = st.bots
+				l.LPClicks = st.lpClicks
+				l.Leads = st.leads
+				l.Cost = st.cost
+				l.Revenue = st.revenue
+				l.Profit = st.revenue - st.cost
+				if st.clicks > 0 {
+					l.BotsPercent = (float64(st.bots) / float64(st.clicks)) * 100
+					l.LPCTR = (float64(st.lpClicks) / float64(st.clicks)) * 100
+					l.CR = (float64(st.leads) / float64(st.clicks)) * 100
+				}
+				if st.cost > 0 {
+					l.ROI = (l.Profit / st.cost) * 100
+				}
+			}
 			out = append(out, l)
 		}
 	}
@@ -730,6 +807,10 @@ func (s *Server) handleDeleteLanding(w http.ResponseWriter, r *http.Request) {
 
 /* ==================== OFFERS, NETWORKS, SOURCES, DOMAINS ==================== */
 func (s *Server) handleListOffers(w http.ResponseWriter, r *http.Request) {
+	fromStr := strings.TrimSpace(r.URL.Query().Get("from"))
+	toStr := strings.TrimSpace(r.URL.Query().Get("to"))
+	statsByID := s.loadEntityStats(r.Context(), "offer_id", fromStr, toStr)
+
 	rows, err := s.store.PG.Query(r.Context(), `
 		SELECT o.id, o.name, o.network_id, COALESCE(n.name, '—'), o.url, o.country, o.payout, o.daily_cap, o.status
 		FROM offers o LEFT JOIN affiliate_networks n ON n.id = o.network_id
@@ -743,6 +824,22 @@ func (s *Server) handleListOffers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var o models.Offer
 		if err := rows.Scan(&o.ID, &o.Name, &o.NetworkID, &o.NetworkName, &o.URL, &o.Country, &o.Payout, &o.DailyCap, &o.Status); err == nil {
+			if st, ok := statsByID[o.ID]; ok {
+				o.Clicks = st.clicks
+				o.UniqueClicks = st.unique
+				o.BotsCount = st.bots
+				o.Leads = st.leads
+				o.Cost = st.cost
+				o.Revenue = st.revenue
+				o.Profit = st.revenue - st.cost
+				if st.clicks > 0 {
+					o.BotsPercent = (float64(st.bots) / float64(st.clicks)) * 100
+					o.CR = (float64(st.leads) / float64(st.clicks)) * 100
+				}
+				if st.cost > 0 {
+					o.ROI = (o.Profit / st.cost) * 100
+				}
+			}
 			out = append(out, o)
 		}
 	}
@@ -833,6 +930,31 @@ func (s *Server) handleDeleteOffer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
+	fromStr := strings.TrimSpace(r.URL.Query().Get("from"))
+	toStr := strings.TrimSpace(r.URL.Query().Get("to"))
+	offerStats := s.loadEntityStats(r.Context(), "offer_id", fromStr, toStr)
+
+	// Map each offer_id -> network_id so network metrics aggregate all its offers
+	netStats := make(map[string]entityStatAgg)
+	if oRows, err := s.store.PG.Query(r.Context(), `SELECT id, network_id FROM offers WHERE network_id IS NOT NULL`); err == nil {
+		for oRows.Next() {
+			var oid, nid string
+			if err := oRows.Scan(&oid, &nid); err == nil {
+				if st, ok := offerStats[oid]; ok {
+					cur := netStats[nid]
+					cur.clicks += st.clicks
+					cur.unique += st.unique
+					cur.bots += st.bots
+					cur.leads += st.leads
+					cur.cost += st.cost
+					cur.revenue += st.revenue
+					netStats[nid] = cur
+				}
+			}
+		}
+		oRows.Close()
+	}
+
 	rows, err := s.store.PG.Query(r.Context(), `
 		SELECT n.id, n.name, n.postback_template, n.offer_params,
 		       (SELECT count(*) FROM offers o WHERE o.network_id = n.id)
@@ -846,6 +968,22 @@ func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var n models.AffiliateNetwork
 		if err := rows.Scan(&n.ID, &n.Name, &n.PostbackTemplate, &n.OfferParams, &n.OffersCount); err == nil {
+			if st, ok := netStats[n.ID]; ok {
+				n.Clicks = st.clicks
+				n.UniqueClicks = st.unique
+				n.BotsCount = st.bots
+				n.Leads = st.leads
+				n.Cost = st.cost
+				n.Revenue = st.revenue
+				n.Profit = st.revenue - st.cost
+				if st.clicks > 0 {
+					n.BotsPercent = (float64(st.bots) / float64(st.clicks)) * 100
+					n.CR = (float64(st.leads) / float64(st.clicks)) * 100
+				}
+				if st.cost > 0 {
+					n.ROI = (n.Profit / st.cost) * 100
+				}
+			}
 			out = append(out, n)
 		}
 	}
@@ -910,6 +1048,10 @@ func (s *Server) handleDeleteNetwork(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
+	fromStr := strings.TrimSpace(r.URL.Query().Get("from"))
+	toStr := strings.TrimSpace(r.URL.Query().Get("to"))
+	statsByName := s.loadEntityStats(r.Context(), "source_name", fromStr, toStr)
+
 	rows, err := s.store.PG.Query(r.Context(), `
 		SELECT ts.id, ts.name, ts.postback_url, ts.params_template,
 		       (SELECT count(*) FROM campaigns c WHERE c.source_id = ts.id OR c.source_name = ts.name)
@@ -923,6 +1065,22 @@ func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var ts models.TrafficSource
 		if err := rows.Scan(&ts.ID, &ts.Name, &ts.PostbackURL, &ts.ParamsTemplate, &ts.CampaignsCount); err == nil {
+			if st, ok := statsByName[ts.Name]; ok {
+				ts.Clicks = st.clicks
+				ts.UniqueClicks = st.unique
+				ts.BotsCount = st.bots
+				ts.Leads = st.leads
+				ts.Cost = st.cost
+				ts.Revenue = st.revenue
+				ts.Profit = st.revenue - st.cost
+				if st.clicks > 0 {
+					ts.BotsPercent = (float64(st.bots) / float64(st.clicks)) * 100
+					ts.CR = (float64(st.leads) / float64(st.clicks)) * 100
+				}
+				if st.cost > 0 {
+					ts.ROI = (ts.Profit / st.cost) * 100
+				}
+			}
 			out = append(out, ts)
 		}
 	}

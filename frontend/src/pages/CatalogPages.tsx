@@ -20,10 +20,12 @@ import { KEITARO_STAT_COLUMNS, renderKeitaroStatCell } from '../utils/keitaroCol
 import { UpdatesPanel } from '../components/UpdatesPanel'
 import { BotDBPanel } from '../components/BotDBPanel'
 import { useHashTab } from '../hooks/useHashTab'
+import type { DateRange } from '../components/ui/DateRangePicker'
 
 interface PageNotifyProps {
   onNotify?: (msg: string, type?: 'success' | 'error' | 'warning' | 'info') => void
   onDataChanged?: () => void
+  dateRange?: DateRange
 }
 
 function fmtSize(bytes: number) {
@@ -43,7 +45,7 @@ const LANDING_COLUMNS: ColumnDef[] = [
 ]
 const DEFAULT_LANDING_COLS = ['type', 'group', 'size', 'clicks', 'lp_clicks', 'lp_ctr', 'updated']
 
-export function LandingsPage({ onNotify, onDataChanged }: PageNotifyProps) {
+export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyProps) {
   const [items, setItems] = useState<any[]>([])
   const [colsOpen, setColsOpen] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
@@ -53,9 +55,12 @@ export function LandingsPage({ onNotify, onDataChanged }: PageNotifyProps) {
   const colMap = new Map(LANDING_COLUMNS.map((c) => [c.id, c]))
 
   const load = () => {
-    api.listLandings().then((list) => setItems(Array.isArray(list) ? list : [])).catch(() => {})
+    api
+      .listLandings(dateRange?.from, dateRange?.to)
+      .then((list) => setItems(Array.isArray(list) ? list : []))
+      .catch(() => {})
   }
-  useEffect(load, [])
+  useEffect(load, [dateRange?.from, dateRange?.to])
 
   const handleSaveLanding = async (data: { name: string; group: string; type: string; url: string; file: File | null }) => {
     try {
@@ -266,7 +271,7 @@ const OFFER_COLUMNS: ColumnDef[] = [
 ]
 const DEFAULT_OFFER_COLS = ['network', 'country', 'payout', 'cap', 'clicks', 'conversions', 'revenue', 'url']
 
-export function OffersPage({ onNotify, onDataChanged }: PageNotifyProps) {
+export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyProps) {
   const [items, setItems] = useState<any[]>([])
   const [networks, setNetworks] = useState<{ id: string; name: string }[]>([])
   const [colsOpen, setColsOpen] = useState(false)
@@ -277,10 +282,13 @@ export function OffersPage({ onNotify, onDataChanged }: PageNotifyProps) {
   const colMap = new Map(OFFER_COLUMNS.map((c) => [c.id, c]))
 
   const load = () => {
-    api.listOffers().then((list) => setItems(Array.isArray(list) ? list : [])).catch(() => {})
+    api
+      .listOffers(dateRange?.from, dateRange?.to)
+      .then((list) => setItems(Array.isArray(list) ? list : []))
+      .catch(() => {})
     api.listNetworks().then((list) => setNetworks(Array.isArray(list) ? list : [])).catch(() => {})
   }
-  useEffect(load, [])
+  useEffect(load, [dateRange?.from, dateRange?.to])
 
   const handleSaveOffer = async (data: {
     name: string
@@ -720,7 +728,7 @@ const NETWORK_COLUMNS: ColumnDef[] = [
 ]
 const DEFAULT_NETWORK_COLS = ['postback', 'offerParams', 'offers', 'conversions', 'revenue']
 
-export function NetworksPage({ onNotify }: PageNotifyProps) {
+export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
   const [items, setItems] = useState<any[]>([])
   const [colsOpen, setColsOpen] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
@@ -731,9 +739,12 @@ export function NetworksPage({ onNotify }: PageNotifyProps) {
   const colMap = new Map(NETWORK_COLUMNS.map((c) => [c.id, c]))
 
   const load = () => {
-    api.listNetworks().then((list) => setItems(Array.isArray(list) ? list : [])).catch(() => {})
+    api
+      .listNetworks(dateRange?.from, dateRange?.to)
+      .then((list) => setItems(Array.isArray(list) ? list : []))
+      .catch(() => {})
   }
-  useEffect(load, [])
+  useEffect(load, [dateRange?.from, dateRange?.to])
 
   const handleSaveNetwork = async (data: { name: string; postback: string; offerParams: string }) => {
     try {
@@ -922,7 +933,7 @@ const SOURCE_COLUMNS: ColumnDef[] = [
 ]
 const DEFAULT_SOURCE_COLS = ['s2s', 'params', 'campaigns', 'clicks', 'cost', 'revenue', 'roi']
 
-export function SourcesPage({ onNotify, onDataChanged }: PageNotifyProps) {
+export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyProps) {
   const [items, setItems] = useState<any[]>([])
   const [colsOpen, setColsOpen] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
@@ -932,9 +943,12 @@ export function SourcesPage({ onNotify, onDataChanged }: PageNotifyProps) {
   const colMap = new Map(SOURCE_COLUMNS.map((c) => [c.id, c]))
 
   const load = () => {
-    api.listSources().then((list) => setItems(Array.isArray(list) ? list : [])).catch(() => {})
+    api
+      .listSources(dateRange?.from, dateRange?.to)
+      .then((list) => setItems(Array.isArray(list) ? list : []))
+      .catch(() => {})
   }
-  useEffect(load, [])
+  useEffect(load, [dateRange?.from, dateRange?.to])
 
   const handleSaveSource = async (data: { name: string; s2s: string; params: string }) => {
     try {

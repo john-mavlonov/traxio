@@ -296,11 +296,17 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 				if rec.Country.ISOCode != "" {
 					ctx.Country = rec.Country.ISOCode
 				}
-				if len(rec.Subdivisions) > 0 && rec.Subdivisions[0].Names["en"] != "" {
-					ctx.Region = rec.Subdivisions[0].Names["en"]
+				if len(rec.Subdivisions) > 0 {
+					if ru := rec.Subdivisions[0].Names["ru"]; ru != "" {
+						ctx.Region = ru
+					} else if en := rec.Subdivisions[0].Names["en"]; en != "" {
+						ctx.Region = en
+					}
 				}
-				if rec.City.Names["en"] != "" {
-					ctx.City = rec.City.Names["en"]
+				if ru := rec.City.Names["ru"]; ru != "" {
+					ctx.City = ru
+				} else if en := rec.City.Names["en"]; en != "" {
+					ctx.City = en
 				}
 			}
 		}
@@ -316,9 +322,10 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 				}
 			}
 		}
-		// Fallback lookup (cached 12h in RAM) if GeoLite2 lacks City/Region for this public IP (e.g. VPS ranges)
+		// Non-blocking Geo fallback: use RAM cache instantly (0.01 ms); if missing, warm cache asynchronously
+		// so the click redirect is NEVER delayed by external HTTP timeouts (fixes 1200ms latency spikes).
 		if !parsedIP.IsPrivate() && !parsedIP.IsLoopback() && (ctx.City == UnknownValue || ctx.Region == UnknownValue) {
-			if fb, ok := d.lookupGeoFallback(ipStr); ok {
+			if fb, ok := d.getCachedGeoFallback(ipStr); ok {
 				if ctx.Country == UnknownValue && fb.country != "" {
 					ctx.Country = fb.country
 				}
@@ -337,6 +344,8 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 						}
 					}
 				}
+			} else {
+				go d.warmGeoFallback(ipStr)
 			}
 		}
 
@@ -490,23 +499,36 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 	return ctx
 }
 
-func (d *Detector) lookupGeoFallback(ipStr string) (geoCacheEntry, bool) {
+func (d *Detector) getCachedGeoFallback(ipStr string) (geoCacheEntry, bool) {
 	now := time.Now()
 	d.geoCacheMu.RLock()
-	if ent, ok := d.geoCache[ipStr]; ok && now.Before(ent.expiresAt) {
-		d.geoCacheMu.RUnlock()
+	ent, ok := d.geoCache[ipStr]
+	d.geoCacheMu.RUnlock()
+	if ok && now.Before(ent.expiresAt) {
 		return ent, true
 	}
-	d.geoCacheMu.RUnlock()
+	return geoCacheEntry{}, false
+}
 
-	client := &http.Client{Timeout: 1200 * time.Millisecond}
-	resp, err := client.Get("https://ipwho.is/" + url.PathEscape(ipStr))
+func (d *Detector) warmGeoFallback(ipStr string) {
+	now := time.Now()
+	d.geoCacheMu.Lock()
+	if ent, ok := d.geoCache[ipStr]; ok && now.Before(ent.expiresAt) {
+		d.geoCacheMu.Unlock()
+		return
+	}
+	// Reserve slot for 10 min to avoid duplicate concurrent requests for the same IP
+	d.geoCache[ipStr] = geoCacheEntry{expiresAt: now.Add(10 * time.Minute)}
+	d.geoCacheMu.Unlock()
+
+	client := &http.Client{Timeout: 2500 * time.Millisecond}
+	resp, err := client.Get("https://ipwho.is/" + url.PathEscape(ipStr) + "?lang=ru")
 	if err != nil {
-		return geoCacheEntry{}, false
+		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return geoCacheEntry{}, false
+		return
 	}
 	var payload struct {
 		Success     bool   `json:"success"`
@@ -519,7 +541,7 @@ func (d *Detector) lookupGeoFallback(ipStr string) (geoCacheEntry, bool) {
 		} `json:"connection"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&payload); err != nil || !payload.Success {
-		return geoCacheEntry{}, false
+		return
 	}
 	isp := strings.TrimSpace(payload.Connection.Org)
 	if isp == "" {
@@ -538,7 +560,6 @@ func (d *Detector) lookupGeoFallback(ipStr string) (geoCacheEntry, bool) {
 	}
 	d.geoCache[ipStr] = ent
 	d.geoCacheMu.Unlock()
-	return ent, true
 }
 
 func extractClientIP(r *http.Request) string {

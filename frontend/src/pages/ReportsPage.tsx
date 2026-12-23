@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Download, Play, Layers, ArrowUp, ArrowDown, Filter, Plus, Trash2, Settings2 } from 'lucide-react'
 import { CustomSelect, type SelectOption } from '../components/ui/CustomSelect'
+import { HybridCombobox } from '../components/ui/HybridCombobox'
 import { ColumnsSelectorModal, useTableColumns, type ColumnDef } from '../components/ui/ColumnsSelectorModal'
 import type { DateRange } from '../components/ui/DateRangePicker'
+import type { Campaign } from '../types/traxio'
 import { api } from '../api/client'
 
 interface ReportRow {
@@ -98,10 +100,78 @@ const REPORT_COLUMNS: ColumnDef[] = [
 
 const DEFAULT_REPORT_COLS = ['clicks', 'unique', 'botsPercent', 'leads', 'cr', 'ecpm', 'cost', 'revenue', 'profit', 'roi']
 
-export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
+interface ReportsPageProps {
+  dateRange: DateRange
+  dictionaries?: Record<string, SelectOption[]>
+  campaigns?: Campaign[]
+  offers?: { id: string; name: string }[]
+  landings?: { id: string; name: string }[]
+  sources?: string[]
+  domains?: string[]
+}
+
+export function ReportsPage({
+  dateRange,
+  dictionaries = {},
+  campaigns = [],
+  offers = [],
+  landings = [],
+  sources = [],
+  domains = [],
+}: ReportsPageProps) {
   const [g1, setG1] = useState('Кампания')
   const [g2, setG2] = useState('Sub ID 1')
   const [g3, setG3] = useState('')
+
+  const getFieldOptions = (field: string): SelectOption[] => {
+    switch (field) {
+      case 'Страна':
+        return dictionaries.country ?? []
+      case 'Регион':
+        return dictionaries.region ?? []
+      case 'Город':
+        return dictionaries.city ?? []
+      case 'Язык':
+        return dictionaries.language ?? []
+      case 'Устройство':
+        return dictionaries.device_type ?? []
+      case 'Модель телефона':
+        return dictionaries.device_model ?? []
+      case 'ОС':
+        return dictionaries.os ?? []
+      case 'Браузер':
+        return dictionaries.browser ?? []
+      case 'Тип соединения':
+        return dictionaries.connection_type ?? []
+      case 'Провайдер / ISP':
+        return dictionaries.isp ?? []
+      case 'Мобильный оператор':
+        return dictionaries.operator ?? []
+      case 'Кампания':
+        return campaigns.map((c) => ({ value: c.name, label: c.name }))
+      case 'Поток':
+        return Array.from(
+          new Set(campaigns.flatMap((c) => c.streams.map((s) => s.name)).filter(Boolean)),
+        ).map((name) => ({ value: name, label: name }))
+      case 'Оффер':
+        return offers.map((o) => ({ value: o.name, label: o.name }))
+      case 'Лендинг':
+        return landings.map((l) => ({ value: l.name, label: l.name }))
+      case 'Источник':
+        return Array.from(new Set(sources)).map((s) => ({ value: s, label: s }))
+      case 'Домен':
+        return Array.from(new Set(domains)).map((d) => ({ value: d, label: d }))
+      case 'Вердикт':
+        return [
+          { value: 'allowed', label: 'Пропущен (allowed)' },
+          { value: 'bot', label: 'Бот (bot)' },
+          { value: 'proxy', label: 'Прокси / VPN (proxy)' },
+          { value: 'blocked', label: 'Клоака / Блок (blocked)' },
+        ]
+      default:
+        return []
+    }
+  }
   const [filters, setFilters] = useState<ReportFilterRow[]>([])
   const [rows, setRows] = useState<ReportRow[]>([])
   const [queryMs, setQueryMs] = useState(0)
@@ -263,21 +333,43 @@ export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
                 <Layers className="w-3 h-3 text-slate-500" />
                 Группировка 1
               </label>
-              <CustomSelect searchable value={g1} options={GROUP_OPTIONS} onChange={setG1} />
+              <CustomSelect
+                searchable
+                value={g1}
+                options={GROUP_OPTIONS}
+                onChange={(val) => {
+                  setG1(val)
+                  if (g2 === val) setG2('')
+                  if (g3 === val) setG3('')
+                }}
+              />
             </div>
             <div className="space-y-1 w-full sm:w-44">
               <label className="flex items-center gap-1 text-[11.5px] text-slate-400">
                 <Layers className="w-3 h-3 text-slate-500" />
                 Группировка 2
               </label>
-              <CustomSelect searchable value={g2} options={OPTIONAL_GROUP_OPTIONS} onChange={setG2} />
+              <CustomSelect
+                searchable
+                value={g2}
+                options={OPTIONAL_GROUP_OPTIONS.filter((o) => !o.value || o.value !== g1)}
+                onChange={(val) => {
+                  setG2(val)
+                  if (val && g3 === val) setG3('')
+                }}
+              />
             </div>
             <div className="space-y-1 w-full sm:w-44">
               <label className="flex items-center gap-1 text-[11.5px] text-slate-400">
                 <Layers className="w-3 h-3 text-slate-500" />
                 Группировка 3
               </label>
-              <CustomSelect searchable value={g3} options={OPTIONAL_GROUP_OPTIONS} onChange={setG3} />
+              <CustomSelect
+                searchable
+                value={g3}
+                options={OPTIONAL_GROUP_OPTIONS.filter((o) => !o.value || (o.value !== g1 && o.value !== g2))}
+                onChange={setG3}
+              />
             </div>
 
             <button
@@ -384,6 +476,16 @@ export function ReportsPage({ dateRange }: { dateRange: DateRange }) {
                         onChange={(value) =>
                           setFilters((prev) => prev.map((x) => (x.id === f.id ? { ...x, value } : x)))
                         }
+                      />
+                    ) : getFieldOptions(f.field).length > 0 ? (
+                      <HybridCombobox
+                        value={f.value}
+                        options={getFieldOptions(f.field)}
+                        onChange={(value) =>
+                          setFilters((prev) => prev.map((x) => (x.id === f.id ? { ...x, value } : x)))
+                        }
+                        onEnter={() => runReport()}
+                        placeholder="Выберите из списка или введите своё..."
                       />
                     ) : (
                       <input

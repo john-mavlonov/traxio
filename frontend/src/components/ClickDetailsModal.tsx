@@ -119,13 +119,34 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
     }
   }, [click, onClose])
 
+  // Sync real ban status from backend whenever a click is opened
+  useEffect(() => {
+    if (!click) return
+    let cancelled = false
+    api
+      .checkBotDB(click.ip || '', click.userAgent || '')
+      .then((res) => {
+        if (!cancelled) setAddedBot({ ip: Boolean(res?.ip), ua: Boolean(res?.ua) })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [click?.id, click?.ip, click?.userAgent])
+
   if (!click) return null
 
-  const quickBan = async (kind: 'ip' | 'ua', value: string) => {
+  const toggleBan = async (kind: 'ip' | 'ua', value: string) => {
     if (!value) return
+    const isBanned = Boolean(addedBot[kind])
     try {
-      await api.quickAddBotDB(kind, value)
-      setAddedBot((prev) => ({ ...prev, [kind]: true }))
+      if (isBanned) {
+        await api.quickRemoveBotDB(kind, value)
+        setAddedBot((prev) => ({ ...prev, [kind]: false }))
+      } else {
+        await api.quickAddBotDB(kind, value)
+        setAddedBot((prev) => ({ ...prev, [kind]: true }))
+      }
     } catch {
       // ignore
     }
@@ -374,11 +395,11 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                     {click.ip && (
                       <button
                         type="button"
-                        disabled={addedBot.ip}
-                        onClick={() => quickBan('ip', click.ip)}
+                        title={addedBot.ip ? 'Нажмите, чтобы убрать IP из базы ботов' : 'Добавить IP в базу ботов'}
+                        onClick={() => toggleBan('ip', click.ip)}
                         className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11.5px] font-medium leading-none cursor-pointer transition-colors ${
                           addedBot.ip
-                            ? 'bg-[#10B981]/12 border-[#10B981]/30 text-[#34D399]'
+                            ? 'bg-[#10B981]/12 border-[#10B981]/30 hover:border-[#F43F5E]/50 text-[#34D399]'
                             : 'bg-[#1A1219] border-[#9F1239]/50 hover:border-[#F43F5E]/60 text-[#F1D5DC]'
                         }`}
                       >
@@ -389,11 +410,11 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                     {click.userAgent && (
                       <button
                         type="button"
-                        disabled={addedBot.ua}
-                        onClick={() => quickBan('ua', click.userAgent)}
+                        title={addedBot.ua ? 'Нажмите, чтобы убрать UA из базы ботов' : 'Добавить UA в базу ботов'}
+                        onClick={() => toggleBan('ua', click.userAgent)}
                         className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11.5px] font-medium leading-none cursor-pointer transition-colors ${
                           addedBot.ua
-                            ? 'bg-[#10B981]/12 border-[#10B981]/30 text-[#34D399]'
+                            ? 'bg-[#10B981]/12 border-[#10B981]/30 hover:border-[#F43F5E]/50 text-[#34D399]'
                             : 'bg-[#1A1219] border-[#9F1239]/50 hover:border-[#F43F5E]/60 text-[#F1D5DC]'
                         }`}
                       >

@@ -106,6 +106,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ kind, value }),
     }),
+  quickRemoveBotDB: (kind: 'ua' | 'ip', value: string) =>
+    request<{ ok: boolean }>('/api/botdb/quick-remove', {
+      method: 'POST',
+      body: JSON.stringify({ kind, value }),
+    }),
+  checkBotDB: (ip: string, ua: string) => {
+    const qs = new URLSearchParams()
+    if (ip) qs.set('ip', ip)
+    if (ua) qs.set('ua', ua)
+    return request<{ ip: boolean; ua: boolean }>(`/api/botdb/check?${qs.toString()}`)
+  },
   listPostbacks: () => request<any[]>('/api/postbacks'),
   deletePostback: (id: string) =>
     request<{ ok: boolean }>(`/api/postbacks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -194,6 +205,7 @@ export const api = {
   // Custom Filter Dictionaries
   listDictionaries: () =>
     request<{ id: string; filterKey: string; label: string; value: string }[]>('/api/dictionaries'),
+  listLiveDictionaries: () => request<Record<string, string[]>>('/api/dictionaries/live'),
   addDictionaryOption: (filterKey: string, label: string, value: string) =>
     request<{ id: string; filterKey: string; label: string; value: string }>(`/api/dictionaries/${filterKey}`, {
       method: 'POST',
@@ -201,7 +213,13 @@ export const api = {
     }),
 
   // Landings (ZIP upload & URL)
-  listLandings: () => request<any[]>('/api/landings'),
+  listLandings: (from?: string, to?: string) => {
+    const qs = new URLSearchParams()
+    if (from) qs.set('from', from)
+    if (to) qs.set('to', to)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<any[]>(`/api/landings${suffix}`)
+  },
   uploadLandingZip: (formData: FormData) =>
     request<{ id: string; name: string; sizeBytes: number }>('/api/landings', {
       method: 'POST',
@@ -220,7 +238,13 @@ export const api = {
   deleteLanding: (id: string) => request<{ ok: boolean }>(`/api/landings/${id}`, { method: 'DELETE' }),
 
   // Offers, Networks, Sources, Domains
-  listOffers: () => request<any[]>('/api/offers'),
+  listOffers: (from?: string, to?: string) => {
+    const qs = new URLSearchParams()
+    if (from) qs.set('from', from)
+    if (to) qs.set('to', to)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<any[]>(`/api/offers${suffix}`)
+  },
   createOffer: (payload: {
     name: string
     networkId?: string | null
@@ -243,14 +267,26 @@ export const api = {
   ) => request<{ ok: boolean }>(`/api/offers/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteOffer: (id: string) => request<{ ok: boolean }>(`/api/offers/${id}`, { method: 'DELETE' }),
 
-  listNetworks: () => request<any[]>('/api/networks'),
+  listNetworks: (from?: string, to?: string) => {
+    const qs = new URLSearchParams()
+    if (from) qs.set('from', from)
+    if (to) qs.set('to', to)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<any[]>(`/api/networks${suffix}`)
+  },
   createNetwork: (payload: { name: string; postback: string; offerParams?: string }) =>
     request<{ id: string }>('/api/networks', { method: 'POST', body: JSON.stringify(payload) }),
   updateNetwork: (id: string, payload: { name: string; postback: string; offerParams?: string }) =>
     request<{ ok: boolean }>(`/api/networks/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteNetwork: (id: string) => request<{ ok: boolean }>(`/api/networks/${id}`, { method: 'DELETE' }),
 
-  listSources: () => request<any[]>('/api/sources'),
+  listSources: (from?: string, to?: string) => {
+    const qs = new URLSearchParams()
+    if (from) qs.set('from', from)
+    if (to) qs.set('to', to)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<any[]>(`/api/sources${suffix}`)
+  },
   createSource: (payload: { name: string; s2s: string; params: string }) =>
     request<{ id: string }>('/api/sources', { method: 'POST', body: JSON.stringify(payload) }),
   updateSource: (id: string, payload: { name: string; s2s: string; params: string }) =>

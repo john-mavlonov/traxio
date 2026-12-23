@@ -162,10 +162,22 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
             <OSIcon value={entry.os} />
           </td>
         )
+      case 'os_version':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-300 whitespace-nowrap">
+            {entry.osVersion || '—'}
+          </td>
+        )
       case 'browser':
         return (
           <td key={col} className="py-2.5 px-3 whitespace-nowrap">
             <BrowserIcon value={entry.browser} />
+          </td>
+        )
+      case 'browser_version':
+        return (
+          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-300 whitespace-nowrap">
+            {entry.browserVersion || '—'}
           </td>
         )
       case 'ip':

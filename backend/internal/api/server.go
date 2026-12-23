@@ -134,6 +134,8 @@ func (s *Server) setupRoutes() {
 		api.Get("/botdb/rules", s.handleGetBotDBRules)
 		api.Put("/botdb/rules", s.handleSaveBotDBRules)
 		api.Post("/botdb/quick-add", s.handleQuickAddBotDB)
+		api.Post("/botdb/quick-remove", s.handleQuickRemoveBotDB)
+		api.Get("/botdb/check", s.handleCheckBotDB)
 
 		// Campaigns & Streams
 		api.Get("/campaigns", s.handleListCampaigns)
@@ -148,8 +150,9 @@ func (s *Server) setupRoutes() {
 		api.Delete("/streams/{id}", s.handleDeleteStream)
 		api.Post("/streams/{id}/clone", s.handleCloneStream)
 
-		// Dictionaries (Custom Filter Options)
+		// Dictionaries (Custom Filter Options + Live Traffic Values)
 		api.Get("/dictionaries", s.handleListCustomDictionaries)
+		api.Get("/dictionaries/live", s.handleListLiveDictionaries)
 		api.Post("/dictionaries/{key}", s.handleAddCustomDictionaryOption)
 
 		// Landings (including ZIP upload)
@@ -284,6 +287,7 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 	w.Header().Set("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List")
+	w.Header().Set("Critical-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List")
 	w.Header().Set("Vary", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version")
 
 	// Execute routing result
