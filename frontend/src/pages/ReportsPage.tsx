@@ -6,6 +6,7 @@ import { ColumnsSelectorModal, useTableColumns, type ColumnDef } from '../compon
 import type { DateRange } from '../components/ui/DateRangePicker'
 import type { Campaign } from '../types/traxio'
 import { api } from '../api/client'
+import { formatLanguageName } from '../utils/languageNames'
 
 interface ReportRow {
   group: string
@@ -582,7 +583,20 @@ export function ReportsPage({
                   {sortedRows.map((r) => (
                     <tr key={r.group} className="hover:bg-[#161C2C]/70 transition-colors group">
                       <td className="sticky left-0 z-10 bg-[#111622] group-hover:bg-[#161C2C] border-r border-[#1E2638]/70 py-3 px-4 font-sans font-medium text-slate-200 whitespace-nowrap transition-colors">
-                        {r.group.replace(/__unknown__/g, 'Неизвестный')}
+                        {(() => {
+                          const activeGroups = [g1, g2, g3].filter((g) => g && g !== 'Нет')
+                          const parts = r.group.split(' / ')
+                          if (activeGroups.length === parts.length && activeGroups.includes('Язык')) {
+                            return parts
+                              .map((p, i) =>
+                                activeGroups[i] === 'Язык'
+                                  ? formatLanguageName(p)
+                                  : p.replace(/__unknown__/g, 'Неизвестный'),
+                              )
+                              .join(' / ')
+                          }
+                          return r.group.replace(/__unknown__/g, 'Неизвестный')
+                        })()}
                       </td>
                       {selectedCols.map((colId) => {
                         const cell = formatCell(colId, r)

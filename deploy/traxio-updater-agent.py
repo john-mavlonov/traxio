@@ -119,16 +119,30 @@ class UpdaterHandler(BaseHTTPRequestHandler):
         return hmac.compare_digest(provided, SECRET)
 
     def do_GET(self) -> None:
-        if self.path.rstrip("/") not in ("/status", "/health", ""):
+        path = self.path.rstrip("/")
+        if path == "/health":
+            with LOCK:
+                self._send_json(200, {
+                    "status": "ok",
+                    "running": STATE["running"],
+                    "last_tag": STATE["tag"],
+                    "last_exit_code": STATE["exitCode"],
+                })
+            return
+
+        if path not in ("/status", ""):
             self._send_json(404, {"error": "not found"})
             return
         if not self._check_auth():
-            self._send_json(401, {"error": "unauthorized"})
+            self._send_json(403, {"error": "invalid updater secret"})
             return
         with LOCK:
             snapshot = dict(STATE)
-            snapshot["logs"] = list(RUN_LOG)
+            lines = list(RUN_LOG)
+            snapshot["logs"] = lines
+            snapshot["logLines"] = lines
             snapshot["online"] = True
+            snapshot["connected"] = True
         self._send_json(200, snapshot)
 
     def do_POST(self) -> None:
@@ -155,13 +169,16 @@ class UpdaterHandler(BaseHTTPRequestHandler):
         if action not in ("update", "rollback"):
             self._send_json(400, {"error": "invalid action"})
             return
-        if not SAFE_TAG_RE.match(tag):
+        if not SAFE_TAG_RE.match(tag) or ".." in tag or tag.startswith("-"):
             self._send_json(400, {"error": "invalid tag format"})
             return
 
         with LOCK:
             if STATE["running"]:
-                self._send_json(409, {"error": "Обновление уже выполняется", "state": dict(STATE)})
+                self._send_json(409, {
+                    "error": f"Обновление уже выполняется ({STATE['action']} {STATE['tag']}). Дождитесь завершения.",
+                    "state": dict(STATE),
+                })
                 return
             RUN_LOG.clear()
             STATE["running"] = True

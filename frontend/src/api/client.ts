@@ -391,11 +391,15 @@ export const api = {
     request<{
       configured: boolean
       online: boolean
+      connected?: boolean
       running: boolean
       action?: string | null
       tag?: string | null
+      startedAt?: string | null
+      finishedAt?: string | null
       exitCode?: number | null
       logs?: string[]
-      error?: string
+      logLines?: string[]
+      errorMessage?: string | null
     }>('/api/updates/agent-status'),
 }

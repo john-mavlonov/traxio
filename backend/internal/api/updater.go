@@ -18,7 +18,9 @@ import (
 )
 
 // AppVersion is injected at build time via -ldflags="-X traxio/internal/api.AppVersion=v1.0.0"
-var AppVersion = "v1.0.29"
+var AppVersion = "v1.0.30"
+
+var safeUpdateTagRe = regexp.MustCompile(`^[a-zA-Z0-9._/\-]{1,64}$`)
 
 const DefaultUpdateRepoURL = "https://github.com/john-mavlonov/traxio"
 
@@ -188,13 +190,14 @@ func fetchGitHubTagsAtom(ctx context.Context, repoURL string) ([]ReleaseInfo, er
 	if !strings.HasPrefix(u, "https://github.com/") && !strings.HasPrefix(u, "http://github.com/") {
 		return nil, fmt.Errorf("not a github.com URL")
 	}
-	atomURL := u + "/tags.atom"
+	atomURL := fmt.Sprintf("%s/tags.atom?_ts=%d", u, time.Now().Unix())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, atomURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "TRAXIO-Updater/"+AppVersion)
 	req.Header.Set("Accept", "application/atom+xml, application/xml, text/xml")
+	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -523,6 +526,10 @@ func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tag := strings.TrimSpace(body.Tag)
+	if !safeUpdateTagRe.MatchString(tag) || strings.Contains(tag, "..") || strings.HasPrefix(tag, "-") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Укажите корректный тег или ветку (например: v1.0.30 или dev)"})
+		return
+	}
 	action := body.Action
 	if action != "rollback" {
 		action = "update"
@@ -550,20 +557,35 @@ func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("X-Traxio-Updater-Secret", sec)
 	}
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil || resp.StatusCode >= 400 {
+	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":   "Не удалось связаться с updater-агентом. Выполните вручную: " + cmd,
+			"error":   fmt.Sprintf("Не удалось связаться с updater-агентом (%v). Переустановите агент: sudo traxio install-agent", err),
 			"command": cmd,
 		})
 		return
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusConflict {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":   "Обновление уже выполняется на сервере. Дождитесь завершения текущего процесса.",
+			"command": cmd,
+		})
+		return
+	}
+	if resp.StatusCode >= 400 {
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"error":   fmt.Sprintf("Updater-агент вернул HTTP %d. Переустановите агент: sudo traxio install-agent", resp.StatusCode),
+			"command": cmd,
+		})
+		return
+	}
+
 	s.recordAudit(r.Context(), r, "updater_"+action, tag, "Запущено через updater-агент")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"triggered": true,
 		"command":   cmd,
-		"message":   fmt.Sprintf("Запущен процесс %s до %s (создаётся бэкап БД, перезапуск ~5 сек)", action, tag),
+		"message":   fmt.Sprintf("Запущен процесс %s до %s. Ниже отображается живой лог обновления.", action, tag),
 	})
 }
 
@@ -571,10 +593,12 @@ func (s *Server) handleGetUpdaterAgentStatus(w http.ResponseWriter, r *http.Requ
 	webhookURL := strings.TrimSpace(os.Getenv("UPDATER_WEBHOOK_URL"))
 	if webhookURL == "" {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"configured": false,
-			"online":     false,
-			"running":    false,
-			"logs":       []string{},
+			"configured":   false,
+			"online":       false,
+			"connected":    false,
+			"running":      false,
+			"logs":         []string{},
+			"errorMessage": nil,
 		})
 		return
 	}
@@ -588,28 +612,45 @@ func (s *Server) handleGetUpdaterAgentStatus(w http.ResponseWriter, r *http.Requ
 	resp, err := (&http.Client{Timeout: 4 * time.Second}).Do(req)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"configured": true,
-			"online":     false,
-			"running":    false,
-			"error":      "Агент обновлений недоступен",
-			"logs":       []string{},
+			"configured":   true,
+			"online":       false,
+			"connected":    false,
+			"running":      false,
+			"errorMessage": fmt.Sprintf("Агент обновлений недоступен (%v). Выполните на VPS: sudo traxio install-agent", err),
+			"logs":         []string{},
 		})
 		return
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"configured":   true,
+			"online":       false,
+			"connected":    false,
+			"running":      false,
+			"errorMessage": fmt.Sprintf("Агент вернул HTTP %d. Переустановите агент: sudo traxio install-agent", resp.StatusCode),
+			"logs":         []string{},
+		})
+		return
+	}
+
 	var agentData map[string]any
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&agentData); err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"configured": true,
-			"online":     false,
-			"running":    false,
-			"logs":       []string{},
+			"configured":   true,
+			"online":       false,
+			"connected":    false,
+			"running":      false,
+			"errorMessage": "Некорректный ответ агента обновлений",
+			"logs":         []string{},
 		})
 		return
 	}
 	agentData["configured"] = true
-	agentData["online"] = resp.StatusCode == http.StatusOK
+	agentData["online"] = true
+	agentData["connected"] = true
+	agentData["errorMessage"] = nil
 	writeJSON(w, http.StatusOK, agentData)
 }
 

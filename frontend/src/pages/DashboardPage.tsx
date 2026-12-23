@@ -32,6 +32,7 @@ import {
   XRWIcon,
 } from '../components/ui/MetaIcons'
 import { api } from '../api/client'
+import { formatLanguageName } from '../utils/languageNames'
 
 interface DashboardPageProps {
   campaigns: Campaign[]
@@ -899,8 +900,8 @@ export function DashboardPage({
                             )
                           case 'language':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-300 whitespace-nowrap">
-                                {fmtVal(log.language)}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                {formatLanguageName(log.language)}
                               </td>
                             )
                           case 'device_type':

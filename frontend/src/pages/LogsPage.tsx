@@ -21,6 +21,7 @@ import {
 import { CopyableText } from '../components/ui/CopyableText'
 import { RECENT_CLICKS_COLUMNS_OPTIONS } from '../data/dashboardCatalog'
 import { useHashTab } from '../hooks/useHashTab'
+import { formatLanguageName } from '../utils/languageNames'
 
 const fmt = (v?: string) => (!v || v === '__unknown__' ? 'Неизвестный' : v)
 const LOG_TABS = ['clicks', 'postbacks'] as const
@@ -206,8 +207,8 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
         )
       case 'language':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
-            {fmt(entry.language)}
+          <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+            {formatLanguageName(entry.language)}
           </td>
         )
       case 'device_type':

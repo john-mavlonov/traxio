@@ -107,21 +107,35 @@ cmd_update() {
 
   # Source-based install (/opt/traxio-src with .git)
   if [ -d "${INSTALL_DIR}/.git" ]; then
+    git config --global --add safe.directory "${INSTALL_DIR}" >/dev/null 2>&1 || true
+    export GIT_TERMINAL_PROMPT=0
     log "Обновляем исходники из Git (${target})..."
-    git fetch --all --tags
-    git stash >/dev/null 2>&1 || true
-    if [ "${target}" = "latest" ]; then
-      git checkout main
-      git pull origin main
-    else
-      git checkout "${target}"
+    git fetch --all --tags --prune </dev/null
+    if [ -n "$(git status --porcelain)" ]; then
+      warn "Обнаружены локальные изменения — сохраняю в git stash..."
+      git stash push -u -m "traxio-auto-stash-$(date -u +%Y%m%d-%H%M%S)" >/dev/null 2>&1 || true
     fi
-    git stash pop >/dev/null 2>&1 || true
+    if [ "${target}" = "latest" ]; then
+      git checkout -f main
+      git pull --ff-only origin main || git reset --hard origin/main
+    elif git rev-parse -q --verify "refs/tags/${target}" >/dev/null 2>&1; then
+      git checkout -f "tags/${target}"
+    elif git rev-parse -q --verify "refs/remotes/origin/${target}" >/dev/null 2>&1; then
+      git checkout -B "${target}" "origin/${target}"
+    else
+      git checkout -f "${target}"
+    fi
     set_env_version "${target}"
     log "Пересобираем и перезапускаем backend, frontend и caddy..."
-    docker compose up -d --build --no-deps backend frontend
+    docker compose build --build-arg "APP_VERSION=${target}" backend frontend
+    docker compose up -d --no-deps backend frontend
     docker compose up -d --force-recreate --no-deps caddy || true
     [ -f "${INSTALL_DIR}/deploy/traxio.sh" ] && cp "${INSTALL_DIR}/deploy/traxio.sh" /usr/local/bin/traxio && chmod +x /usr/local/bin/traxio || true
+    if [ -f /etc/systemd/system/traxio-updater.service ] && [ -f "${INSTALL_DIR}/deploy/traxio-updater-agent.py" ]; then
+      cp "${INSTALL_DIR}/deploy/traxio-updater-agent.py" /usr/local/bin/traxio-updater-agent.py
+      chmod 750 /usr/local/bin/traxio-updater-agent.py
+      nohup bash -c 'sleep 3; systemctl daemon-reload; systemctl restart traxio-updater.service' >/dev/null 2>&1 &
+    fi
     ok "TRAXIO успешно обновлён до версии ${target}!"
     echo -e "  Для отката выполните: ${YELLOW}sudo traxio rollback ${prev}${NC}"
     return
@@ -154,12 +168,16 @@ cmd_rollback() {
 
   log "Откатываем TRAXIO на версию ${target}..."
   if [ -d "${INSTALL_DIR}/.git" ]; then
-    git fetch --all --tags
-    git stash >/dev/null 2>&1 || true
-    git checkout "${target}"
-    git stash pop >/dev/null 2>&1 || true
+    git config --global --add safe.directory "${INSTALL_DIR}" >/dev/null 2>&1 || true
+    export GIT_TERMINAL_PROMPT=0
+    git fetch --all --tags --prune </dev/null
+    if [ -n "$(git status --porcelain)" ]; then
+      git stash push -u -m "traxio-auto-stash-$(date -u +%Y%m%d-%H%M%S)" >/dev/null 2>&1 || true
+    fi
+    git checkout -f "${target}"
     set_env_version "${target}"
-    docker compose up -d --build --no-deps backend frontend
+    docker compose build --build-arg "APP_VERSION=${target}" backend frontend
+    docker compose up -d --no-deps backend frontend
     docker compose up -d --force-recreate --no-deps caddy || true
   else
     set_env_version "${target}"
@@ -171,6 +189,14 @@ cmd_rollback() {
   echo "Если нужно также откатить базу PostgreSQL, выберите бэкап:"
   ls -1t "${BACKUP_DIR}"/pg_*.sql.gz 2>/dev/null | head -n 5 || echo "  (бэкапов нет)"
   echo "Команда восстановления: sudo traxio restore <путь_к_файлу>"
+}
+
+cmd_install_agent() {
+  load_env
+  if [ ! -f "${INSTALL_DIR}/deploy/install-updater-agent.sh" ]; then
+    err "Скрипт ${INSTALL_DIR}/deploy/install-updater-agent.sh не найден."
+  fi
+  bash "${INSTALL_DIR}/deploy/install-updater-agent.sh"
 }
 
 cmd_status() {
@@ -220,16 +246,17 @@ ACTION="${1:-menu}"
 shift || true
 
 case "${ACTION}" in
-  update)   require_root "$@"; cmd_update "$@" ;;
-  rollback) require_root "$@"; cmd_rollback "$@" ;;
-  backup)   require_root "$@"; cmd_backup "$@" ;;
-  restore)  require_root "$@"; cmd_restore "$@" ;;
-  status)   cmd_status ;;
-  logs)     cmd_logs "$@" ;;
-  restart)  require_root "$@"; load_env; docker compose restart backend frontend caddy; ok "Перезапущено." ;;
-  menu)     require_root; show_menu ;;
+  update)        require_root "$@"; cmd_update "$@" ;;
+  rollback)      require_root "$@"; cmd_rollback "$@" ;;
+  install-agent) require_root "$@"; cmd_install_agent ;;
+  backup)        require_root "$@"; cmd_backup "$@" ;;
+  restore)       require_root "$@"; cmd_restore "$@" ;;
+  status)        cmd_status ;;
+  logs)          cmd_logs "$@" ;;
+  restart)       require_root "$@"; load_env; docker compose restart backend frontend caddy; ok "Перезапущено." ;;
+  menu)          require_root; show_menu ;;
   *)
-    echo "Использование: sudo traxio {update [tag]|rollback <tag>|backup|restore <file>|status|logs [svc]|restart}"
+    echo "Использование: sudo traxio {update [tag]|rollback <tag>|install-agent|backup|restore <file>|status|logs [svc]|restart}"
     exit 1
     ;;
 esac

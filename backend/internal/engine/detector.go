@@ -1,7 +1,8 @@
 package engine
 
 import (
-	"encoding/json"
+	"compress/gzip"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -48,22 +49,13 @@ type DetectedContext struct {
 	BotReason      string
 }
 
-type geoCacheEntry struct {
-	country   string
-	region    string
-	city      string
-	isp       string
-	expiresAt time.Time
-}
-
 type Detector struct {
 	mu         sync.RWMutex
 	cityDB     *maxminddb.Reader
+	dbipDB     *maxminddb.Reader
 	asnDB      *maxminddb.Reader
 	dcNetworks []*net.IPNet
 	BotDB      *DynamicBotDB
-	geoCacheMu sync.RWMutex
-	geoCache   map[string]geoCacheEntry
 }
 
 type geoCityRecord struct {
@@ -141,10 +133,11 @@ var spyToolSignatures = []string{
 
 func NewDetector(cityPath, asnPath string) *Detector {
 	d := &Detector{
-		BotDB:    NewDynamicBotDB(),
-		geoCache: make(map[string]geoCacheEntry, 1024),
+		BotDB: NewDynamicBotDB(),
 	}
+	dbipPath := filepath.Join(filepath.Dir(cityPath), "dbip-city-lite.mmdb")
 	needCity := false
+	needDBIP := false
 	needASN := false
 	if r, err := maxminddb.Open(cityPath); err == nil {
 		d.cityDB = r
@@ -153,6 +146,13 @@ func NewDetector(cityPath, asnPath string) *Detector {
 		needCity = true
 		log.Printf("GeoIP City DB not found (%s) — auto-downloading in background...", cityPath)
 	}
+	if r, err := maxminddb.Open(dbipPath); err == nil {
+		d.dbipDB = r
+		log.Printf("DB-IP City Lite DB loaded: %s", dbipPath)
+	} else {
+		needDBIP = true
+		log.Printf("DB-IP City Lite DB not found (%s) — auto-downloading in background...", dbipPath)
+	}
 	if r, err := maxminddb.Open(asnPath); err == nil {
 		d.asnDB = r
 		log.Printf("GeoIP ASN DB loaded: %s", asnPath)
@@ -160,8 +160,8 @@ func NewDetector(cityPath, asnPath string) *Detector {
 		needASN = true
 		log.Printf("GeoIP ASN DB not found (%s) — auto-downloading in background...", asnPath)
 	}
-	if needCity || needASN {
-		go d.autoDownloadGeoIP(cityPath, asnPath, needCity, needASN)
+	if needCity || needDBIP || needASN {
+		go d.autoDownloadGeoIP(cityPath, dbipPath, asnPath, needCity, needDBIP, needASN)
 	}
 	for _, cidr := range builtinDatacenterCIDRs {
 		if _, ipNet, err := net.ParseCIDR(cidr); err == nil {
@@ -176,13 +176,18 @@ func downloadGeoFile(urlStr, destPath string) error {
 		return err
 	}
 	client := &http.Client{Timeout: 90 * time.Second}
-	resp, err := client.Get(urlStr)
+	req, err := http.NewRequest(http.MethodGet, urlStr, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "TRAXIO-GeoIP/1.0")
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return os.ErrInvalid
+		return fmt.Errorf("HTTP %d for %s", resp.StatusCode, urlStr)
 	}
 	tmp := destPath + ".tmp"
 	f, err := os.Create(tmp)
@@ -198,7 +203,45 @@ func downloadGeoFile(urlStr, destPath string) error {
 	return os.Rename(tmp, destPath)
 }
 
-func (d *Detector) autoDownloadGeoIP(cityPath, asnPath string, needCity, needASN bool) {
+func downloadGzippedGeoFile(urlStr, destPath string) error {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 180 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, urlStr, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "TRAXIO-GeoIP/1.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d for %s", resp.StatusCode, urlStr)
+	}
+	gz, err := gzip.NewReader(resp.Body)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+
+	tmp := destPath + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, gz)
+	_ = f.Close()
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, destPath)
+}
+
+func (d *Detector) autoDownloadGeoIP(cityPath, dbipPath, asnPath string, needCity, needDBIP, needASN bool) {
 	if needCity {
 		if err := downloadGeoFile("https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-City.mmdb", cityPath); err == nil {
 			if r, err := maxminddb.Open(cityPath); err == nil {
@@ -212,6 +255,35 @@ func (d *Detector) autoDownloadGeoIP(cityPath, asnPath string, needCity, needASN
 			}
 		} else {
 			log.Printf("GeoIP City DB auto-download failed: %v", err)
+		}
+	}
+	if needDBIP {
+		// DB-IP City Lite monthly free MMDB (CC-BY-4.0): try current month, then previous 2 months
+		now := time.Now().UTC()
+		var lastErr error
+		for _, offset := range []int{0, -1, -2} {
+			ym := now.AddDate(0, offset, 0).Format("2006-01")
+			dlURL := fmt.Sprintf("https://download.db-ip.com/free/dbip-city-lite-%s.mmdb.gz", ym)
+			if err := downloadGzippedGeoFile(dlURL, dbipPath); err == nil {
+				if r, err := maxminddb.Open(dbipPath); err == nil {
+					d.mu.Lock()
+					if d.dbipDB != nil {
+						_ = d.dbipDB.Close()
+					}
+					d.dbipDB = r
+					d.mu.Unlock()
+					log.Printf("DB-IP City Lite DB (%s) auto-downloaded and loaded: %s", ym, dbipPath)
+					lastErr = nil
+					break
+				} else {
+					lastErr = err
+				}
+			} else {
+				lastErr = err
+			}
+		}
+		if lastErr != nil {
+			log.Printf("DB-IP City Lite DB auto-download failed: %v", lastErr)
 		}
 	}
 	if needASN {
@@ -236,6 +308,9 @@ func (d *Detector) Close() {
 	defer d.mu.Unlock()
 	if d.cityDB != nil {
 		_ = d.cityDB.Close()
+	}
+	if d.dbipDB != nil {
+		_ = d.dbipDB.Close()
 	}
 	if d.asnDB != nil {
 		_ = d.asnDB.Close()
@@ -283,10 +358,11 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		ctx.Country = testCountry
 	}
 
-	// MaxMind lookup
+	// Local MMDB lookups (100% in-RAM, zero external HTTP requests)
 	if parsedIP := net.ParseIP(ipStr); parsedIP != nil {
 		d.mu.RLock()
 		cityReader := d.cityDB
+		dbipReader := d.dbipDB
 		asnReader := d.asnDB
 		d.mu.RUnlock()
 
@@ -310,6 +386,29 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 				}
 			}
 		}
+		// Local RAM fallback: DB-IP City Lite fills City/Region for datacenters, Turkey, Africa, Middle East, Asia (~0.05ms)
+		if dbipReader != nil && (ctx.Country == UnknownValue || ctx.Region == UnknownValue || ctx.City == UnknownValue) {
+			var rec geoCityRecord
+			if err := dbipReader.Lookup(parsedIP, &rec); err == nil {
+				if ctx.Country == UnknownValue && rec.Country.ISOCode != "" {
+					ctx.Country = rec.Country.ISOCode
+				}
+				if ctx.Region == UnknownValue && len(rec.Subdivisions) > 0 {
+					if ru := rec.Subdivisions[0].Names["ru"]; ru != "" {
+						ctx.Region = ru
+					} else if en := rec.Subdivisions[0].Names["en"]; en != "" {
+						ctx.Region = en
+					}
+				}
+				if ctx.City == UnknownValue {
+					if ru := rec.City.Names["ru"]; ru != "" {
+						ctx.City = ru
+					} else if en := rec.City.Names["en"]; en != "" {
+						ctx.City = en
+					}
+				}
+			}
+		}
 		if asnReader != nil {
 			var asn geoASNRecord
 			if err := asnReader.Lookup(parsedIP, &asn); err == nil && asn.AutonomousSystemOrganization != "" {
@@ -320,32 +419,6 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 						ctx.ConnectionType = "Мобильный интернет"
 					}
 				}
-			}
-		}
-		// Non-blocking Geo fallback: use RAM cache instantly (0.01 ms); if missing, warm cache asynchronously
-		// so the click redirect is NEVER delayed by external HTTP timeouts (fixes 1200ms latency spikes).
-		if !parsedIP.IsPrivate() && !parsedIP.IsLoopback() && (ctx.City == UnknownValue || ctx.Region == UnknownValue) {
-			if fb, ok := d.getCachedGeoFallback(ipStr); ok {
-				if ctx.Country == UnknownValue && fb.country != "" {
-					ctx.Country = fb.country
-				}
-				if ctx.Region == UnknownValue && fb.region != "" {
-					ctx.Region = fb.region
-				}
-				if ctx.City == UnknownValue && fb.city != "" {
-					ctx.City = fb.city
-				}
-				if ctx.ISP == UnknownValue && fb.isp != "" {
-					ctx.ISP = fb.isp
-					if op := detectMobileOperator(fb.isp); op != "" {
-						ctx.MobileOperator = op
-						if ctx.ConnectionType == UnknownValue {
-							ctx.ConnectionType = "Мобильный интернет"
-						}
-					}
-				}
-			} else {
-				go d.warmGeoFallback(ipStr)
 			}
 		}
 
@@ -497,69 +570,6 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 	}
 
 	return ctx
-}
-
-func (d *Detector) getCachedGeoFallback(ipStr string) (geoCacheEntry, bool) {
-	now := time.Now()
-	d.geoCacheMu.RLock()
-	ent, ok := d.geoCache[ipStr]
-	d.geoCacheMu.RUnlock()
-	if ok && now.Before(ent.expiresAt) {
-		return ent, true
-	}
-	return geoCacheEntry{}, false
-}
-
-func (d *Detector) warmGeoFallback(ipStr string) {
-	now := time.Now()
-	d.geoCacheMu.Lock()
-	if ent, ok := d.geoCache[ipStr]; ok && now.Before(ent.expiresAt) {
-		d.geoCacheMu.Unlock()
-		return
-	}
-	// Reserve slot for 10 min to avoid duplicate concurrent requests for the same IP
-	d.geoCache[ipStr] = geoCacheEntry{expiresAt: now.Add(10 * time.Minute)}
-	d.geoCacheMu.Unlock()
-
-	client := &http.Client{Timeout: 2500 * time.Millisecond}
-	resp, err := client.Get("https://ipwho.is/" + url.PathEscape(ipStr) + "?lang=ru")
-	if err != nil {
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return
-	}
-	var payload struct {
-		Success     bool   `json:"success"`
-		CountryCode string `json:"country_code"`
-		Region      string `json:"region"`
-		City        string `json:"city"`
-		Connection  struct {
-			ISP string `json:"isp"`
-			Org string `json:"org"`
-		} `json:"connection"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&payload); err != nil || !payload.Success {
-		return
-	}
-	isp := strings.TrimSpace(payload.Connection.Org)
-	if isp == "" {
-		isp = strings.TrimSpace(payload.Connection.ISP)
-	}
-	ent := geoCacheEntry{
-		country:   strings.ToUpper(strings.TrimSpace(payload.CountryCode)),
-		region:    strings.TrimSpace(payload.Region),
-		city:      strings.TrimSpace(payload.City),
-		isp:       isp,
-		expiresAt: now.Add(12 * time.Hour),
-	}
-	d.geoCacheMu.Lock()
-	if len(d.geoCache) > 10000 {
-		d.geoCache = make(map[string]geoCacheEntry, 1024)
-	}
-	d.geoCache[ipStr] = ent
-	d.geoCacheMu.Unlock()
 }
 
 func extractClientIP(r *http.Request) string {

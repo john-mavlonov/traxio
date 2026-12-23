@@ -18,6 +18,7 @@ import {
   Link2,
 } from 'lucide-react'
 import { api } from '../api/client'
+import { formatLanguageName } from '../utils/languageNames'
 import {
   BrowserIcon,
   ConnectionIcon,
@@ -302,7 +303,7 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                 <div className="bg-[#0D121D] border border-[#1E2638] rounded-xl p-4 space-y-2.5">
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[#10B981] pb-1.5 border-b border-[#1E2638]">
                     <Globe className="w-3.5 h-3.5" />
-                    Сеть и Гео (GeoLite2)
+                    Сеть и Гео (GeoLite2 + DB-IP)
                   </div>
                   {(
                     [
@@ -350,7 +351,7 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                           )}
                         </span>,
                       ],
-                      ['Язык браузера', fmt(click.language)],
+                      ['Язык браузера', formatLanguageName(click.language)],
                     ] as [string, React.ReactNode][]
                   ).map(([k, v]) => (
                     <div key={k} className="flex items-center justify-between gap-3">
