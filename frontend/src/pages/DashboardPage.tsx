@@ -31,6 +31,7 @@ import {
   OSIcon,
   XRWIcon,
 } from '../components/ui/MetaIcons'
+import { Tooltip as UiTooltip } from '../components/ui/Tooltip'
 import { api } from '../api/client'
 import { formatLanguageName } from '../utils/languageNames'
 
@@ -950,12 +951,11 @@ export function DashboardPage({
                                       Нет
                                     </span>
                                     {Boolean(log.isProxy) && (
-                                      <span
-                                        title="Трафик через VPN / Дата-центр (пропущен на оффер)"
-                                        className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"
-                                      >
-                                        VPN
-                                      </span>
+                                      <UiTooltip content="Трафик через VPN / Дата-центр (пропущен на оффер)">
+                                        <span className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium">
+                                          VPN
+                                        </span>
+                                      </UiTooltip>
                                     )}
                                   </span>
                                 ) : (
@@ -969,12 +969,11 @@ export function DashboardPage({
                                           : 'Перехват'}
                                     </span>
                                     {Boolean(log.isProxy) && log.verdict !== 'proxy' && (
-                                      <span
-                                        title="Трафик через VPN / Дата-центр"
-                                        className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"
-                                      >
-                                        VPN
-                                      </span>
+                                      <UiTooltip content="Трафик через VPN / Дата-центр">
+                                        <span className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium">
+                                          VPN
+                                        </span>
+                                      </UiTooltip>
                                     )}
                                   </span>
                                 )}

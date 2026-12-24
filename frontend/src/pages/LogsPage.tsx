@@ -13,6 +13,7 @@ import {
   OSIcon,
   XRWIcon,
 } from '../components/ui/MetaIcons'
+import { Tooltip } from '../components/ui/Tooltip'
 import {
   ColumnsSelectorModal,
   useTableColumns,
@@ -257,9 +258,11 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                   Пропущен
                 </span>
                 {Boolean(entry.isProxy) && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium">
-                    VPN
-                  </span>
+                  <Tooltip content="Трафик через VPN / Дата-центр (пропущен на оффер)">
+                    <span className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium">
+                      VPN
+                    </span>
+                  </Tooltip>
                 )}
               </span>
             ) : (
@@ -269,12 +272,11 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                   {entry.verdict === 'bot' ? 'Бот' : entry.verdict === 'proxy' ? 'Прокси' : 'Перехват'}
                 </span>
                 {Boolean(entry.isProxy) && entry.verdict !== 'proxy' && (
-                  <span
-                    title="Трафик через VPN / Дата-центр"
-                    className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"
-                  >
-                    VPN
-                  </span>
+                  <Tooltip content="Трафик через VPN / Дата-центр">
+                    <span className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium">
+                      VPN
+                    </span>
+                  </Tooltip>
                 )}
               </span>
             )}
