@@ -284,6 +284,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 
 	var matchedStream *models.Stream
 	verdictReason := "Поток не найден"
+	matchedFilterKey := ""
 
 	for i := range camp.Streams {
 		st := &camp.Streams[i]
@@ -291,7 +292,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 			continue
 		}
 		isUniqStream := e.checkAndMarkUnique(ctx, fmt.Sprintf("u:s:%s:%s", st.ID, det.IP))
-		ok, reason := EvaluateStreamFilters(ctx, e.store.Redis, *st, EvalInput{
+		ok, reason, triggerKey := EvaluateStreamFiltersDetailed(ctx, e.store.Redis, *st, EvalInput{
 			Detected:         det,
 			Query:            q,
 			Campaign:         camp,
@@ -312,6 +313,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 			}
 			matchedStream = st
 			verdictReason = reason
+			matchedFilterKey = triggerKey
 			e.incrementStreamCap(ctx, st.ID)
 			break
 		}
@@ -371,16 +373,19 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 		res.SchemaType = matchedStream.SchemaType
 		res.ActionType = matchedStream.ActionType
 
-		// Verdict reflects actual routing outcome:
-		// - forced stream or action (whitepage/404/nothing) -> cloaked/blocked ("bot" / "proxy" / "blocked")
+		// Verdict reflects actual routing outcome AND the exact rule that triggered interception:
+		// - forced/action triggered by bot/spy_tools filter -> "bot"
+		// - forced/action triggered by proxy filter -> "proxy"
+		// - forced/action triggered by any other rule (e.g. Sub ID 1, geo, schedule) -> "blocked" ("Перехват")
 		// - regular/default stream to offer/landing/redirect -> "allowed" (is_bot / is_proxy flags still preserved!)
 		isCloaked := matchedStream.Type == "forced" || matchedStream.SchemaType == "action"
 		if isCloaked {
-			if det.IsBot {
+			switch matchedFilterKey {
+			case "bot", "spy_tools":
 				ev.Verdict = "bot"
-			} else if det.IsProxy {
+			case "proxy":
 				ev.Verdict = "proxy"
-			} else {
+			default:
 				ev.Verdict = "blocked"
 			}
 			if (det.IsBot || det.IsProxy) && det.BotReason != "" {

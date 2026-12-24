@@ -263,9 +263,19 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                 )}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F59E0B]/12 text-[#F59E0B] text-[11.5px] font-medium">
-                <ShieldAlert className="w-3 h-3" />
-                {entry.verdict === 'bot' ? 'Бот' : entry.verdict === 'proxy' ? 'Прокси' : 'Клоака'}
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F59E0B]/12 text-[#F59E0B] text-[11.5px] font-medium">
+                  <ShieldAlert className="w-3 h-3" />
+                  {entry.verdict === 'bot' ? 'Бот' : entry.verdict === 'proxy' ? 'Прокси' : 'Перехват'}
+                </span>
+                {entry.isProxy && entry.verdict !== 'proxy' && (
+                  <span
+                    title="Трафик через VPN / Дата-центр"
+                    className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"
+                  >
+                    VPN
+                  </span>
+                )}
               </span>
             )}
           </td>

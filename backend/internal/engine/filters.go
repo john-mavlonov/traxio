@@ -29,11 +29,20 @@ type EvalInput struct {
 }
 
 func EvaluateStreamFilters(ctx context.Context, rdb *redis.Client, stream models.Stream, in EvalInput) (bool, string) {
+	ok, reason, _ := EvaluateStreamFiltersDetailed(ctx, rdb, stream, in)
+	return ok, reason
+}
+
+// EvaluateStreamFiltersDetailed evaluates stream filters and also returns matchedKey:
+// the specific filter key ("bot", "proxy", "sub_id_1", etc.) responsible for matching the stream.
+func EvaluateStreamFiltersDetailed(ctx context.Context, rdb *redis.Client, stream models.Stream, in EvalInput) (bool, string, string) {
 	if len(stream.Filters) == 0 {
-		return true, "Поток без фильтров"
+		return true, "Поток без фильтров", ""
 	}
 
 	isOR := strings.ToUpper(stream.FilterRelation) == "OR"
+	hasBotFilter := false
+	hasProxyFilter := false
 
 	for _, f := range stream.Filters {
 		matched := evalSingleFilter(ctx, rdb, f, in)
@@ -42,17 +51,30 @@ func EvaluateStreamFilters(ctx context.Context, rdb *redis.Client, stream models
 		}
 
 		if isOR && matched {
-			return true, fmt.Sprintf("Сработал фильтр «%s»", f.Label)
+			return true, fmt.Sprintf("Сработал фильтр «%s»", f.Label), f.Key
 		}
 		if !isOR && !matched {
-			return false, fmt.Sprintf("Не пройден фильтр «%s»", f.Label)
+			return false, fmt.Sprintf("Не пройден фильтр «%s»", f.Label), ""
+		}
+		if f.Mode != "reject" {
+			if f.Key == "bot" || f.Key == "spy_tools" {
+				hasBotFilter = true
+			} else if f.Key == "proxy" {
+				hasProxyFilter = true
+			}
 		}
 	}
 
 	if isOR {
-		return false, "Ни один фильтр (ИЛИ) не сработал"
+		return false, "Ни один фильтр (ИЛИ) не сработал", ""
 	}
-	return true, fmt.Sprintf("Все %d фильтров пройдены", len(stream.Filters))
+	matchedKey := ""
+	if hasBotFilter {
+		matchedKey = "bot"
+	} else if hasProxyFilter {
+		matchedKey = "proxy"
+	}
+	return true, fmt.Sprintf("Все %d фильтров пройдены", len(stream.Filters)), matchedKey
 }
 
 func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFilter, in EvalInput) bool {

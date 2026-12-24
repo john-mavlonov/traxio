@@ -944,14 +944,38 @@ export function DashboardPage({
                             return (
                               <td key={col} className="py-2.5 px-3.5 whitespace-nowrap">
                                 {log.verdict === 'allowed' ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#10B981]/12 text-[#10B981] text-[11px]">
-                                    <ShieldCheck className="w-3 h-3" />
-                                    Нет
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#10B981]/12 text-[#10B981] text-[11px]">
+                                      <ShieldCheck className="w-3 h-3" />
+                                      Нет
+                                    </span>
+                                    {log.isProxy && (
+                                      <span
+                                        title="Трафик через VPN / Дата-центр (пропущен на оффер)"
+                                        className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"
+                                      >
+                                        VPN
+                                      </span>
+                                    )}
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F59E0B]/12 text-[#F59E0B] text-[11px]">
-                                    <ShieldAlert className="w-3 h-3" />
-                                    {log.verdict === 'bot' ? 'Бот' : log.verdict === 'proxy' ? 'Прокси' : 'Клоака'}
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F59E0B]/12 text-[#F59E0B] text-[11px]">
+                                      <ShieldAlert className="w-3 h-3" />
+                                      {log.verdict === 'bot'
+                                        ? 'Бот'
+                                        : log.verdict === 'proxy'
+                                          ? 'Прокси'
+                                          : 'Перехват'}
+                                    </span>
+                                    {log.isProxy && log.verdict !== 'proxy' && (
+                                      <span
+                                        title="Трафик через VPN / Дата-центр"
+                                        className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"
+                                      >
+                                        VPN
+                                      </span>
+                                    )}
                                   </span>
                                 )}
                               </td>
@@ -965,7 +989,7 @@ export function DashboardPage({
                           case 'proxy':
                             return (
                               <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
-                                {log.verdict === 'proxy' ? 'Да' : 'Нет'}
+                                {log.isProxy || log.verdict === 'proxy' ? 'Да' : 'Нет'}
                               </td>
                             )
                           case 'destination':

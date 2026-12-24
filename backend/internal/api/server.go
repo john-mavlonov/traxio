@@ -613,7 +613,7 @@ func (s *Server) handleReportQuery(w http.ResponseWriter, r *http.Request) {
 		}
 		if hasGeoGroup {
 			for i := range rows {
-				parts := strings.Split(rows[i].Group, " / ")
+				parts := strings.Split(rows[i].Group, " → ")
 				if len(parts) == len(activeGroups) {
 					for j, g := range activeGroups {
 						if g == "Регион" {
@@ -622,7 +622,7 @@ func (s *Server) handleReportQuery(w http.ResponseWriter, r *http.Request) {
 							parts[j] = geo.LocalizeCity("", parts[j])
 						}
 					}
-					rows[i].Group = strings.Join(parts, " / ")
+					rows[i].Group = strings.Join(parts, " → ")
 				}
 			}
 		}

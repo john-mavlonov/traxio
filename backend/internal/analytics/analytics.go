@@ -466,6 +466,14 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 
 	cols := []string{}
 	for _, g := range []string{g1, g2, g3} {
+		if g == "Прокси / VPN" {
+			cols = append(cols, "if(c.is_proxy = 1, 'VPN / Прокси', 'Обычный трафик')")
+			continue
+		}
+		if g == "Бот" {
+			cols = append(cols, "if(c.is_bot = 1, 'Бот', 'Человек')")
+			continue
+		}
 		if c, ok := reportGroupCols[g]; ok {
 			cols = append(cols, fmt.Sprintf("if(c.%s = '', '—', c.%s)", c, c))
 		}

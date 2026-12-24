@@ -61,6 +61,8 @@ const GROUP_FIELDS = [
   'ОС',
   'Версия ОС',
   'Вердикт',
+  'Прокси / VPN',
+  'Бот',
 ]
 
 const GROUP_OPTIONS: SelectOption[] = GROUP_FIELDS.map((g) => ({ value: g, label: g }))
@@ -69,11 +71,13 @@ const OPTIONAL_GROUP_OPTIONS: SelectOption[] = [
   ...GROUP_OPTIONS,
 ]
 
-const FILTER_FIELD_OPTIONS: SelectOption[] = [
-  ...GROUP_OPTIONS,
-  { value: 'Бот', label: 'Бот (Да / Нет)' },
-  { value: 'Прокси / VPN', label: 'Прокси / VPN (Да / Нет)' },
-]
+const FILTER_FIELD_OPTIONS: SelectOption[] = GROUP_OPTIONS.map((o) =>
+  o.value === 'Бот'
+    ? { value: 'Бот', label: 'Бот (Да / Нет)' }
+    : o.value === 'Прокси / VPN'
+      ? { value: 'Прокси / VPN', label: 'Прокси / VPN (Да / Нет)' }
+      : o,
+)
 
 const OP_OPTIONS: SelectOption[] = [
   { value: 'eq', label: 'Равно (=)' },
@@ -600,7 +604,7 @@ export function ReportsPage({
                       <td className="sticky left-0 z-10 bg-[#111622] group-hover:bg-[#161C2C] border-r border-[#1E2638]/70 py-3 px-4 font-sans font-medium text-slate-200 whitespace-nowrap transition-colors">
                         {(() => {
                           const activeGroups = [g1, g2, g3].filter((g) => g && g !== 'Нет')
-                          const parts = r.group.split(' / ')
+                          const parts = r.group.split(' → ')
                           if (activeGroups.length === parts.length && activeGroups.includes('Язык')) {
                             return parts
                               .map((p, i) =>
@@ -608,7 +612,7 @@ export function ReportsPage({
                                   ? formatLanguageName(p)
                                   : p.replace(/__unknown__/g, 'Неизвестный'),
                               )
-                              .join(' / ')
+                              .join(' → ')
                           }
                           return r.group.replace(/__unknown__/g, 'Неизвестный')
                         })()}
