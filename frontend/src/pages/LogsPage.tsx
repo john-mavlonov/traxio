@@ -268,7 +268,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                   <ShieldAlert className="w-3 h-3" />
                   {entry.verdict === 'bot' ? 'Бот' : entry.verdict === 'proxy' ? 'Прокси' : 'Перехват'}
                 </span>
-                {entry.isProxy && entry.verdict !== 'proxy' && (
+                {Boolean(entry.isProxy) && entry.verdict !== 'proxy' && (
                   <span
                     title="Трафик через VPN / Дата-центр"
                     className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"

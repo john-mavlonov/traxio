@@ -949,7 +949,7 @@ export function DashboardPage({
                                       <ShieldCheck className="w-3 h-3" />
                                       Нет
                                     </span>
-                                    {log.isProxy && (
+                                    {Boolean(log.isProxy) && (
                                       <span
                                         title="Трафик через VPN / Дата-центр (пропущен на оффер)"
                                         className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"
@@ -968,7 +968,7 @@ export function DashboardPage({
                                           ? 'Прокси'
                                           : 'Перехват'}
                                     </span>
-                                    {log.isProxy && log.verdict !== 'proxy' && (
+                                    {Boolean(log.isProxy) && log.verdict !== 'proxy' && (
                                       <span
                                         title="Трафик через VPN / Дата-центр"
                                         className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10.5px] font-medium"
