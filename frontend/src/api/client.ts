@@ -369,7 +369,13 @@ export const api = {
   },
 
   // Analytics & Logs
-  getDashboard: (params: { campaignId: string; from: string; to: string; entities: string[] }) => {
+  getDashboard: (params: {
+    campaignId: string
+    from: string
+    to: string
+    entities: string[]
+    granularity?: 'auto' | 'hourly' | 'daily'
+  }) => {
     const qs = new URLSearchParams({
       campaignId: params.campaignId,
       from: params.from,
@@ -377,6 +383,9 @@ export const api = {
       tzOffset: String(new Date().getTimezoneOffset()),
       entities: params.entities.join(','),
     })
+    if (params.granularity && params.granularity !== 'auto') {
+      qs.set('granularity', params.granularity)
+    }
     return request<any>(`/api/dashboard?${qs.toString()}`)
   },
 

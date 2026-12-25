@@ -638,7 +638,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		entities = strings.Split(raw, ",")
 	}
 	tzOffset, _ := strconv.Atoi(q.Get("tzOffset"))
-	resp, err := s.analytics.GetDashboard(r.Context(), q.Get("campaignId"), q.Get("from"), q.Get("to"), tzOffset, entities)
+	resp, err := s.analytics.GetDashboard(r.Context(), q.Get("campaignId"), q.Get("from"), q.Get("to"), tzOffset, entities, q.Get("granularity"))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

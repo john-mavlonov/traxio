@@ -4,6 +4,7 @@ import {
   ComposedChart,
   Area,
   Bar,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -74,10 +75,43 @@ interface LiveDashboardData {
   }
   prevSummary?: LiveDashboardData['summary'] | null
   chartMode?: 'hourly' | 'daily'
-  chart24h: { hour: string; clicks: number; bots: number; leads: number }[]
+  chart24h: {
+    hour: string
+    clicks: number
+    unique?: number
+    bots: number
+    proxies?: number
+    conversions?: number
+    leads?: number
+    cost?: number
+    revenue?: number
+    profit?: number
+  }[]
   topBlocks: Record<string, TopBlockRow[]>
   recentClicks: ClickLogEntry[]
 }
+
+type ChartSeriesKey = 'clicks' | 'unique' | 'bots' | 'proxies' | 'conversions' | 'revenue' | 'cost' | 'profit'
+
+const CHART_SERIES_META: {
+  key: ChartSeriesKey
+  label: string
+  color: string
+  axis: 'left' | 'right'
+  kind: 'area' | 'line' | 'bar' | 'dashed'
+}[] = [
+  { key: 'clicks', label: 'Клики', color: '#3B82F6', axis: 'left', kind: 'area' },
+  { key: 'unique', label: 'Уники', color: '#818CF8', axis: 'left', kind: 'line' },
+  { key: 'bots', label: 'Боты', color: '#F59E0B', axis: 'left', kind: 'bar' },
+  { key: 'proxies', label: 'Прокси / VPN', color: '#F97316', axis: 'left', kind: 'bar' },
+  { key: 'conversions', label: 'Конверсии', color: '#10B981', axis: 'left', kind: 'bar' },
+  { key: 'revenue', label: 'Доход ($)', color: '#34D399', axis: 'right', kind: 'line' },
+  { key: 'cost', label: 'Расход ($)', color: '#F43F5E', axis: 'right', kind: 'dashed' },
+  { key: 'profit', label: 'Профит ($)', color: '#22D3EE', axis: 'right', kind: 'line' },
+]
+
+const CHART_SERIES_STORAGE_KEY = 'traxio_chart_series_v1'
+const DEFAULT_CHART_SERIES: ChartSeriesKey[] = ['clicks', 'unique', 'bots', 'conversions', 'revenue']
 
 const EMPTY_DASHBOARD: LiveDashboardData = {
   summary: {
@@ -310,6 +344,42 @@ export function DashboardPage({
   const [selectedClick, setSelectedClick] = useState<any | null>(null)
   const [data, setData] = useState<LiveDashboardData>(EMPTY_DASHBOARD)
   const [loading, setLoading] = useState(false)
+  const [chartGranularity, setChartGranularity] = useState<'auto' | 'hourly' | 'daily'>('auto')
+  const [activeChartSeries, setActiveChartSeries] = useState<ChartSeriesKey[]>(() => {
+    try {
+      const raw = localStorage.getItem(CHART_SERIES_STORAGE_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_CHART_SERIES
+  })
+
+  const toggleChartSeries = (key: ChartSeriesKey) => {
+    setActiveChartSeries((prev) => {
+      const exists = prev.includes(key)
+      if (exists && prev.length === 1) return prev
+      const next = exists ? prev.filter((k) => k !== key) : [...prev, key]
+      try {
+        localStorage.setItem(CHART_SERIES_STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // ignore
+      }
+      return next
+    })
+  }
+
+  const rangeDays = useMemo(() => {
+    const f = new Date(`${dateRange.from}T00:00:00Z`).getTime()
+    const t = new Date(`${dateRange.to}T00:00:00Z`).getTime()
+    if (!Number.isFinite(f) || !Number.isFinite(t)) return 1
+    return Math.max(1, Math.round((t - f) / 86_400_000) + 1)
+  }, [dateRange.from, dateRange.to])
+
+  const hasRightAxis = activeChartSeries.some((k) => k === 'revenue' || k === 'cost' || k === 'profit')
   const [topSorts, setTopSorts] = useState<Record<string, { key: string; dir: 'desc' | 'asc' }>>({})
   const topColWidths = useColumnWidths('traxio_colw_top_blocks', {})
   const SHORT_TOP_LABELS: Record<string, string> = {
@@ -396,6 +466,7 @@ export function DashboardPage({
         from: dateRange.from,
         to: dateRange.to,
         entities: preferences.topEntities,
+        granularity: chartGranularity,
       })
       .then((res) => {
         if (res && res.summary) {
@@ -415,7 +486,7 @@ export function DashboardPage({
 
   useEffect(() => {
     loadDashboard()
-  }, [selectedCampaignId, dateRange.from, dateRange.to, preferences.topEntities.join(',')])
+  }, [selectedCampaignId, dateRange.from, dateRange.to, preferences.topEntities.join(','), chartGranularity])
 
   const campaignOptions = useMemo(
     () => [
@@ -655,33 +726,78 @@ export function DashboardPage({
         )
       })()}
 
-      {/* Traffic & Cloaking Chart */}
+      {/* Traffic, Cloaking & Finance Multi-Series Chart */}
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
-            <h2 className="text-[14.5px] font-semibold text-white">
-              {data.chartMode === 'daily' ? 'Трафик и клоакинг по дням' : 'Трафик и клоакинг за 24ч'}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-[14.5px] font-semibold text-white">
+                {data.chartMode === 'daily' ? 'Динамика трафика и финансов по дням' : 'Динамика трафика и финансов по часам'}
+              </h2>
+              {rangeDays >= 2 && rangeDays <= 7 && (
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0D121D] border border-[#1E2638] text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setChartGranularity('hourly')}
+                    className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                      data.chartMode === 'hourly' ? 'bg-[#3B82F6] text-white font-medium' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Часы
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartGranularity('daily')}
+                    className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                      data.chartMode === 'daily' ? 'bg-[#3B82F6] text-white font-medium' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Дни
+                  </button>
+                </div>
+              )}
+            </div>
             <p className="text-[12px] text-slate-500 mt-0.5">
               ClickHouse Live • период:{' '}
               {dateRange.from === dateRange.to ? dateRange.from : `${dateRange.from} — ${dateRange.to}`}
+              {' · '}нажмите на метрику для вкл/выкл
             </p>
           </div>
-          <div className="flex items-center gap-4 text-[12px] text-slate-300">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6]" />
-              Клики
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#F59E0B]/70 border border-[#F59E0B]" />
-              Боты
-            </span>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {CHART_SERIES_META.map((s) => {
+              const active = activeChartSeries.includes(s.key)
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => toggleChartSeries(s.key)}
+                  className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-[11.5px] transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[#161C2C] border-[#2C3752] text-slate-100 font-medium'
+                      : 'bg-[#0D121D]/60 border-[#1E2638] text-slate-500 hover:text-slate-300 opacity-65 hover:opacity-100'
+                  }`}
+                >
+                  <span
+                    className={`shrink-0 ${s.kind === 'bar' ? 'w-2.5 h-2.5 rounded-xs' : 'w-2.5 h-2.5 rounded-full'}`}
+                    style={{
+                      backgroundColor: active ? s.color : 'transparent',
+                      border: `1.5px solid ${s.color}`,
+                    }}
+                  />
+                  <span>{s.label}</span>
+                </button>
+              )
+            })}
           </div>
         </div>
 
-        <div className="h-[220px] sm:h-[250px] w-full">
+        <div className="h-[235px] sm:h-[265px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={data.chart24h} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+            <ComposedChart
+              data={data.chart24h}
+              margin={{ top: 8, right: hasRightAxis ? 4 : 8, left: -16, bottom: 0 }}
+            >
               <defs>
                 <linearGradient id="clicksGradient" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#3B82F6" stopOpacity={0.32} />
@@ -695,43 +811,154 @@ export function DashboardPage({
                 tick={{ fill: '#64748B', fontSize: 11 }}
                 tickLine={false}
                 axisLine={{ stroke: '#1E2638' }}
-                interval={3}
+                interval={data.chart24h.length > 30 ? Math.floor(data.chart24h.length / 8) : data.chart24h.length > 14 ? 2 : 0}
               />
               <YAxis
+                yAxisId="left"
                 stroke="#64748B"
                 tick={{ fill: '#64748B', fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
                 allowDecimals={false}
               />
+              {hasRightAxis && (
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  stroke="#34D399"
+                  tick={{ fill: '#6EE7B7', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(v: number) => `$${v}`}
+                  width={48}
+                />
+              )}
               <Tooltip
-                contentStyle={{
-                  backgroundColor: '#0D111A',
-                  borderColor: '#2C3752',
-                  borderRadius: '10px',
-                  fontSize: '12px',
-                  color: '#F1F5F9',
+                content={({ active, payload, label }) => {
+                  if (!active || !payload || payload.length === 0) return null
+                  const row = payload[0]?.payload as Record<string, any> | undefined
+                  const clicks = Number(row?.clicks ?? 0)
+                  const bots = Number(row?.bots ?? 0)
+                  const convs = Number(row?.conversions ?? 0)
+                  const cr = clicks > 0 ? (convs / clicks) * 100 : 0
+                  const botPct = clicks > 0 ? (bots / clicks) * 100 : 0
+                  return (
+                    <div className="bg-[#0D111A] border border-[#2C3752] rounded-xl px-3.5 py-2.5 shadow-2xl text-[12px] min-w-[180px] space-y-1.5">
+                      <div className="font-mono font-semibold text-white border-b border-[#1E2638] pb-1">
+                        {String(label ?? '')}
+                      </div>
+                      <div className="space-y-1">
+                        {CHART_SERIES_META.filter((m) => activeChartSeries.includes(m.key)).map((m) => {
+                          const rawVal = Number(row?.[m.key] ?? 0)
+                          const isMoney = m.axis === 'right'
+                          const formatted = isMoney
+                            ? `${m.key === 'profit' && rawVal > 0 ? '+' : rawVal < 0 ? '-' : ''}$${Math.abs(rawVal).toFixed(2)}`
+                            : fmtInt(rawVal)
+                          return (
+                            <div key={m.key} className="flex items-center justify-between gap-4">
+                              <span className="inline-flex items-center gap-1.5 text-slate-400">
+                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: m.color }} />
+                                {m.label}
+                              </span>
+                              <span className="font-mono font-semibold text-slate-100 tabular-nums">{formatted}</span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                      {clicks > 0 && (
+                        <div className="pt-1 border-t border-[#1E2638] flex items-center justify-between text-[11px] font-mono text-slate-400">
+                          <span>CR: <span className="text-[#34D399]">{cr.toFixed(1)}%</span></span>
+                          <span>Боты: <span className="text-[#F59E0B]">{botPct.toFixed(0)}%</span></span>
+                        </div>
+                      )}
+                    </div>
+                  )
                 }}
-                formatter={(value: unknown, name: unknown) => {
-                  const num = typeof value === 'number' ? fmtInt(value) : String(value)
-                  return [num, name === 'clicks' ? 'Клики' : 'Боты отсечены']
-                }}
               />
-              <Bar
-                dataKey="bots"
-                fill="rgba(245, 158, 11, 0.28)"
-                stroke="#F59E0B"
-                strokeWidth={1}
-                radius={[3, 3, 0, 0]}
-                barSize={12}
-              />
-              <Area
-                type="monotone"
-                dataKey="clicks"
-                stroke="#3B82F6"
-                strokeWidth={2.2}
-                fill="url(#clicksGradient)"
-              />
+              {activeChartSeries.includes('bots') && (
+                <Bar
+                  yAxisId="left"
+                  dataKey="bots"
+                  fill="rgba(245, 158, 11, 0.28)"
+                  stroke="#F59E0B"
+                  strokeWidth={1}
+                  radius={[3, 3, 0, 0]}
+                  barSize={10}
+                />
+              )}
+              {activeChartSeries.includes('proxies') && (
+                <Bar
+                  yAxisId="left"
+                  dataKey="proxies"
+                  fill="rgba(249, 115, 22, 0.28)"
+                  stroke="#F97316"
+                  strokeWidth={1}
+                  radius={[3, 3, 0, 0]}
+                  barSize={10}
+                />
+              )}
+              {activeChartSeries.includes('conversions') && (
+                <Bar
+                  yAxisId="left"
+                  dataKey="conversions"
+                  fill="rgba(16, 185, 129, 0.35)"
+                  stroke="#10B981"
+                  strokeWidth={1}
+                  radius={[3, 3, 0, 0]}
+                  barSize={10}
+                />
+              )}
+              {activeChartSeries.includes('clicks') && (
+                <Area
+                  yAxisId="left"
+                  type="monotone"
+                  dataKey="clicks"
+                  stroke="#3B82F6"
+                  strokeWidth={2.2}
+                  fill="url(#clicksGradient)"
+                />
+              )}
+              {activeChartSeries.includes('unique') && (
+                <Line
+                  yAxisId="left"
+                  type="monotone"
+                  dataKey="unique"
+                  stroke="#818CF8"
+                  strokeWidth={2}
+                  dot={false}
+                />
+              )}
+              {activeChartSeries.includes('revenue') && (
+                <Line
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="revenue"
+                  stroke="#34D399"
+                  strokeWidth={2.2}
+                  dot={false}
+                />
+              )}
+              {activeChartSeries.includes('cost') && (
+                <Line
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="cost"
+                  stroke="#F43F5E"
+                  strokeWidth={1.8}
+                  strokeDasharray="4 4"
+                  dot={false}
+                />
+              )}
+              {activeChartSeries.includes('profit') && (
+                <Line
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="profit"
+                  stroke="#22D3EE"
+                  strokeWidth={2}
+                  dot={false}
+                />
+              )}
             </ComposedChart>
           </ResponsiveContainer>
         </div>
