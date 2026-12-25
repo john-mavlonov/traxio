@@ -752,15 +752,32 @@ export function StreamEditorPage({
             )}
 
             {draft.schemaType === 'action' && (
-              <div className="max-w-xl space-y-2">
-                <label className="text-[12.5px] font-medium text-slate-300">Выберите действие</label>
-                <CustomSelect
-                  value={draft.actionType}
-                  options={ACTION_OPTIONS}
-                  onChange={(val) =>
-                    setDraft({ ...draft, actionType: val as Stream['actionType'] })
-                  }
-                />
+              <div className="max-w-2xl space-y-3">
+                <div className="space-y-2">
+                  <label className="text-[12.5px] font-medium text-slate-300">Выберите действие</label>
+                  <CustomSelect
+                    value={draft.actionType}
+                    options={ACTION_OPTIONS}
+                    onChange={(val) =>
+                      setDraft({ ...draft, actionType: val as Stream['actionType'] })
+                    }
+                  />
+                </div>
+                {draft.actionType === 'show_html' && (
+                  <div className="space-y-1.5">
+                    <label className="text-[12.5px] font-medium text-slate-300">Произвольный HTML-код</label>
+                    <textarea
+                      rows={6}
+                      value={draft.redirectUrl ?? ''}
+                      onChange={(e) => setDraft({ ...draft, redirectUrl: e.target.value })}
+                      placeholder="<!doctype html><html><body><h1>Страница недоступна</h1></body></html>"
+                      className="w-full p-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[12px] text-slate-200 placeholder-slate-600 focus:outline-none"
+                    />
+                    <p className="text-[11.5px] text-slate-500">
+                      Поддерживаются макросы: {'{subid}'}, {'{country}'}, {'{city}'}, {'{sub_id_1}'}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </div>

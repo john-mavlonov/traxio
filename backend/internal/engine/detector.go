@@ -166,6 +166,7 @@ func NewDetector(cityPath, asnPath string) *Detector {
 	if needCity || needDBIP || needASN {
 		go d.autoDownloadGeoIP(cityPath, dbipPath, asnPath, needCity, needDBIP, needASN)
 	}
+	go d.monthlyGeoIPRefreshLoop(cityPath, dbipPath, asnPath)
 	for _, cidr := range builtinDatacenterCIDRs {
 		if _, ipNet, err := net.ParseCIDR(cidr); err == nil {
 			d.dcNetworks = append(d.dcNetworks, ipNet)
@@ -303,6 +304,28 @@ func (d *Detector) autoDownloadGeoIP(cityPath, dbipPath, asnPath string, needCit
 			}
 		} else {
 			log.Printf("GeoIP ASN DB auto-download failed: %v", err)
+		}
+	}
+}
+
+func (d *Detector) monthlyGeoIPRefreshLoop(cityPath, dbipPath, asnPath string) {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	const maxAge = 30 * 24 * time.Hour
+	isStale := func(path string) bool {
+		info, err := os.Stat(path)
+		if err != nil {
+			return true
+		}
+		return time.Since(info.ModTime()) > maxAge
+	}
+	for range ticker.C {
+		needCity := isStale(cityPath)
+		needDBIP := isStale(dbipPath)
+		needASN := isStale(asnPath)
+		if needCity || needDBIP || needASN {
+			log.Printf("GeoIP monthly auto-refresh triggered (city=%v, dbip=%v, asn=%v)", needCity, needDBIP, needASN)
+			d.autoDownloadGeoIP(cityPath, dbipPath, asnPath, needCity, needDBIP, needASN)
 		}
 	}
 }

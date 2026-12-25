@@ -94,6 +94,7 @@ func (s *Server) setupRoutes() {
 	// Incoming S2S Postback, LP click, Honeypot (#6), JS Fingerprint (#2), Public Shortener (#28)
 	r.Get("/postback", s.postback.HandleIncoming)
 	r.Post("/postback", s.postback.HandleIncoming)
+	r.Post("/postback", s.postback.HandleIncoming)
 	r.Get("/lp-click", s.handleLPClick)
 	r.Get("/hp/{clickId}", s.handleHoneypot)
 	r.Get("/api/fp", s.handleJSFingerprint)
@@ -132,6 +133,9 @@ func (s *Server) setupRoutes() {
 		api.Get("/logs/stream", s.handleLogsSSE)
 		api.Get("/postbacks", s.handleListPostbackLogs)
 		api.Delete("/postbacks/{id}", s.handleDeletePostbackLog)
+		api.Get("/conversions", s.handleListConversions)
+		api.Put("/conversions/{clickId}", s.handleUpdateConversion)
+		api.Delete("/conversions/{clickId}", s.handleDeleteConversion)
 		api.Post("/costs/update", s.handleUpdateCosts)
 		api.Get("/botdb/status", s.handleBotDBStatus)
 		api.Post("/botdb/refresh", s.handleBotDBRefresh)
@@ -332,6 +336,13 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if res.ActionType == "show_html" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(res.CustomHTML))
+		return
+	}
+
 	if res.ActionType == "show_404" {
 		http.NotFound(w, r)
 		return
@@ -426,6 +437,10 @@ func (s *Server) handleLPClick(w http.ResponseWriter, r *http.Request) {
 				INSERT INTO traxio.lp_clicks (click_id, ts, campaign_id, landing_id, offer_id)
 				VALUES (?, ?, ?, ?, ?)
 			`, subid, time.Now().UTC(), cid, lid, oid)
+			// Also mark lp_clicked = 1 on the click row so LP CTR works across Landings, Dashboard, and Reports
+			_ = s.store.CH.Exec(ctx, `
+				ALTER TABLE traxio.clicks UPDATE lp_clicked = 1 WHERE click_id = ?
+			`, subid)
 		}()
 	}
 
@@ -761,6 +776,9 @@ func (s *Server) handleLogsSSE(w http.ResponseWriter, r *http.Request) {
 			return
 		case ev := <-ch:
 			s.localizeClick(&ev)
+			if loc, _, _, _ := s.analytics.GetSystemTimezone(r.Context()); loc != nil {
+				ev.TimeStr = ev.Timestamp.In(loc).Format("15:04:05")
+			}
 			data, _ := json.Marshal(ev)
 			fmt.Fprintf(w, "data: %s\n\n", data)
 			flusher.Flush()

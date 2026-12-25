@@ -34,6 +34,7 @@ type RouteResult struct {
 	Landing     *models.Landing
 	Offer       *models.Offer
 	RedirectURL string
+	CustomHTML  string
 	ActionType  string
 	SchemaType  string
 }
@@ -124,13 +125,17 @@ func (e *Engine) ReloadSnapshot(ctx context.Context) error {
 		Landings: map[string]models.Landing{},
 	}
 
-	// Load Offers
-	oRows, err := e.store.PG.Query(ctx, `SELECT id, name, url, country, payout, daily_cap, status FROM offers`)
+	// Load Offers (including Affiliate Network OfferParams)
+	oRows, err := e.store.PG.Query(ctx, `
+		SELECT o.id, o.name, o.url, o.country, o.payout, o.daily_cap, o.status, COALESCE(n.offer_params, '')
+		FROM offers o
+		LEFT JOIN affiliate_networks n ON n.id = o.network_id
+	`)
 	if err == nil {
 		defer oRows.Close()
 		for oRows.Next() {
 			var o models.Offer
-			if err := oRows.Scan(&o.ID, &o.Name, &o.URL, &o.Country, &o.Payout, &o.DailyCap, &o.Status); err == nil {
+			if err := oRows.Scan(&o.ID, &o.Name, &o.URL, &o.Country, &o.Payout, &o.DailyCap, &o.Status, &o.NetworkOfferParams); err == nil {
 				s.Offers[o.ID] = o
 			}
 		}
@@ -293,17 +298,28 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 
 	isUniqCamp := e.checkAndMarkUnique(ctx, fmt.Sprintf("u:c:%s:%s", camp.ID, det.IP))
 	isUniqGlob := e.checkAndMarkUnique(ctx, fmt.Sprintf("u:g:%s", det.IP))
+	tzOffMin := e.getSystemTZOffsetMin(ctx)
+
+	type streamMatch struct {
+		stream       *models.Stream
+		reason       string
+		triggerKey   string
+		isUniqStream bool
+	}
 
 	var matchedStream *models.Stream
 	verdictReason := "Поток не найден"
 	matchedFilterKey := ""
+	matchedIsUniqStream := true
+	regularWeighted := make([]streamMatch, 0, 4)
 
 	for i := range camp.Streams {
 		st := &camp.Streams[i]
 		if !st.Active {
 			continue
 		}
-		isUniqStream := e.checkAndMarkUnique(ctx, fmt.Sprintf("u:s:%s:%s", st.ID, det.IP))
+		// Check uniqueness WITHOUT marking Redis so non-matching streams never pollute uniqueness keys!
+		isUniqStream := e.isUniqueKey(ctx, fmt.Sprintf("u:s:%s:%s", st.ID, det.IP))
 		ok, reason, triggerKey := EvaluateStreamFiltersDetailed(ctx, e.store.Redis, *st, EvalInput{
 			Detected:         det,
 			Query:            q,
@@ -314,6 +330,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 			IsUniqueStream:   isUniqStream,
 			IsUniqueGlobal:   isUniqGlob,
 			GeoIndex:         e.GeoIndex(),
+			TZOffsetMin:      tzOffMin,
 		})
 		if ok {
 			// Enforce Offer Daily Cap (#7): if stream has offers and ALL of them hit daily cap, skip stream
@@ -323,12 +340,54 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 					continue
 				}
 			}
+			// If regular stream has explicit split weight (< 100), collect for weighted rotation among matching regular streams
+			if st.Type == "regular" && st.Weight > 0 && st.Weight < 100 {
+				regularWeighted = append(regularWeighted, streamMatch{
+					stream:       st,
+					reason:       reason,
+					triggerKey:   triggerKey,
+					isUniqStream: isUniqStream,
+				})
+				continue
+			}
+			// If we already collected weighted regular streams and now reached default/catch-all, pick from weighted pool first
+			if len(regularWeighted) > 0 && st.Type != "forced" {
+				break
+			}
 			matchedStream = st
 			verdictReason = reason
 			matchedFilterKey = triggerKey
-			e.incrementStreamCap(ctx, st.ID)
+			matchedIsUniqStream = isUniqStream
 			break
 		}
+	}
+
+	if matchedStream == nil && len(regularWeighted) > 0 {
+		totalW := 0
+		for _, m := range regularWeighted {
+			totalW += m.stream.Weight
+		}
+		picked := regularWeighted[0]
+		if totalW > 0 {
+			r := rand.IntN(totalW)
+			acc := 0
+			for _, m := range regularWeighted {
+				acc += m.stream.Weight
+				if r < acc {
+					picked = m
+					break
+				}
+			}
+		}
+		matchedStream = picked.stream
+		verdictReason = picked.reason
+		matchedFilterKey = picked.triggerKey
+		matchedIsUniqStream = picked.isUniqStream
+	}
+
+	if matchedStream != nil {
+		e.markUniqueKey(ctx, fmt.Sprintf("u:s:%s:%s", matchedStream.ID, det.IP))
+		e.incrementStreamCap(ctx, matchedStream.ID)
 	}
 
 	res := RouteResult{
@@ -368,7 +427,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 		SubID5:           resolveCampaignParam(camp, q, "sub_id_5", "", "sub_id_5", "sub5", "s5"),
 		Keyword:          resolveCampaignParam(camp, q, "keyword", "", "keyword", "kw"),
 		IsUniqueCampaign: boolU8(isUniqCamp),
-		IsUniqueStream:   1,
+		IsUniqueStream:   boolU8(matchedIsUniqStream),
 		IsUniqueGlobal:   boolU8(isUniqGlob),
 		IsBot:            boolU8(det.IsBot),
 		IsProxy:          boolU8(det.IsProxy),
@@ -424,6 +483,9 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 					ev.LPViewed = 1
 					ev.Destination = "White: " + lp.Name
 				}
+			} else if matchedStream.ActionType == "show_html" {
+				res.CustomHTML = replaceMacros(matchedStream.RedirectURL, ev, q)
+				ev.Destination = "Action: HTML"
 			} else {
 				ev.Destination = "Action: " + matchedStream.ActionType
 			}
@@ -450,7 +512,8 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 					ev.OfferID = of.ID
 					ev.OfferName = of.Name
 					if res.RedirectURL == "" {
-						res.RedirectURL = replaceMacros(of.URL, ev, q)
+						rawOfferURL := appendOfferParams(of.URL, of.NetworkOfferParams)
+						res.RedirectURL = replaceMacros(rawOfferURL, ev, q)
 					}
 				}
 			}
@@ -481,6 +544,64 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 	e.emitClick(ev)
 
 	return res
+}
+
+func appendOfferParams(baseURL, offerParams string) string {
+	p := strings.TrimSpace(offerParams)
+	p = strings.TrimLeft(p, "?&")
+	if p == "" || strings.TrimSpace(baseURL) == "" {
+		return baseURL
+	}
+	if strings.Contains(baseURL, "?") {
+		return baseURL + "&" + p
+	}
+	return baseURL + "?" + p
+}
+
+func (e *Engine) getSystemTZOffsetMin(ctx context.Context) int {
+	var raw string
+	_ = e.store.PG.QueryRow(ctx, `SELECT setting_value FROM system_settings WHERE setting_key='timezone' LIMIT 1`).Scan(&raw)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 180 // UTC+3 default
+	}
+	up := strings.ToUpper(raw)
+	if up == "UTC" || up == "GMT" || up == "UTC+0" || up == "UTC-0" {
+		return 0
+	}
+	if strings.HasPrefix(up, "UTC+") {
+		var h int
+		_, _ = fmt.Sscanf(up, "UTC+%d", &h)
+		return h * 60
+	}
+	if strings.HasPrefix(up, "UTC-") {
+		var h int
+		_, _ = fmt.Sscanf(up, "UTC-%d", &h)
+		return -h * 60
+	}
+	if loc, err := time.LoadLocation(raw); err == nil {
+		_, sec := time.Now().In(loc).Zone()
+		return sec / 60
+	}
+	return 180
+}
+
+func (e *Engine) isUniqueKey(ctx context.Context, key string) bool {
+	if e.store.Redis == nil {
+		return true
+	}
+	n, err := e.store.Redis.Exists(ctx, "traxio:"+key).Result()
+	if err != nil {
+		return true
+	}
+	return n == 0
+}
+
+func (e *Engine) markUniqueKey(ctx context.Context, key string) {
+	if e.store.Redis == nil {
+		return
+	}
+	_ = e.store.Redis.SetNX(ctx, "traxio:"+key, "1", 24*time.Hour).Err()
 }
 
 func (e *Engine) checkAndMarkUnique(ctx context.Context, key string) bool {

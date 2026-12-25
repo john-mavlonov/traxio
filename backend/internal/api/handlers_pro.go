@@ -494,6 +494,169 @@ func (s *Server) handleDeletePostbackLog(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deletedClickId": clickID})
 }
 
+func (s *Server) handleListConversions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	statusFilter := strings.TrimSpace(q.Get("status"))
+	search := strings.TrimSpace(q.Get("search"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+
+	loc, _, _, _ := s.analytics.GetSystemTimezone(r.Context())
+	conds := []string{"1 = 1"}
+	args := []any{}
+
+	if fromStr := strings.TrimSpace(q.Get("from")); fromStr != "" {
+		toStr := strings.TrimSpace(q.Get("to"))
+		if toStr == "" {
+			toStr = fromStr
+		}
+		fromT, toT := s.analytics.ParseDateBoundsForSystemTZ(r.Context(), fromStr, toStr)
+		conds = append(conds, "cv.ts >= ? AND cv.ts <= ?")
+		args = append(args, fromT, toT)
+	}
+	if statusFilter != "" && statusFilter != "all" {
+		conds = append(conds, "cv.status = ?")
+		args = append(args, statusFilter)
+	}
+	if search != "" {
+		conds = append(conds, "(cv.click_id ILIKE ? OR cv.tid ILIKE ? OR cl.campaign_name ILIKE ? OR cl.offer_name ILIKE ? OR cl.sub_id_1 ILIKE ? OR cl.ip ILIKE ?)")
+		pat := "%" + search + "%"
+		args = append(args, pat, pat, pat, pat, pat, pat)
+	}
+	args = append(args, limit)
+
+	rows, err := s.store.CH.Query(r.Context(), fmt.Sprintf(`
+		SELECT
+			cv.click_id,
+			cv.tid,
+			cv.ts,
+			cv.status,
+			cv.payout,
+			cv.currency,
+			ifNull(cl.campaign_name, '') AS campaign_name,
+			ifNull(cl.offer_name, '') AS offer_name,
+			ifNull(cl.sub_id_1, '') AS sub_id_1,
+			ifNull(cl.country, '') AS country,
+			ifNull(cl.ip, '') AS ip
+		FROM traxio.conversions AS cv
+		LEFT JOIN (
+			SELECT click_id, any(campaign_name) AS campaign_name, any(offer_name) AS offer_name,
+			       any(sub_id_1) AS sub_id_1, any(country) AS country, any(ip) AS ip
+			FROM traxio.clicks
+			GROUP BY click_id
+		) AS cl ON cv.click_id = cl.click_id
+		WHERE %s
+		ORDER BY cv.ts DESC
+		LIMIT ?
+	`, strings.Join(conds, " AND ")), args...)
+	if err != nil {
+		writeJSON(w, http.StatusOK, []any{})
+		return
+	}
+	defer rows.Close()
+
+	type convItem struct {
+		ClickID  string    `json:"clickId"`
+		TID      string    `json:"tid"`
+		TS       time.Time `json:"ts"`
+		Time     string    `json:"time"`
+		Status   string    `json:"status"`
+		Payout   float64   `json:"payout"`
+		Currency string    `json:"currency"`
+		Campaign string    `json:"campaign"`
+		Offer    string    `json:"offer"`
+		SubID1   string    `json:"subId1"`
+		Country  string    `json:"country"`
+		IP       string    `json:"ip"`
+	}
+	out := []convItem{}
+	for rows.Next() {
+		var it convItem
+		if err := rows.Scan(&it.ClickID, &it.TID, &it.TS, &it.Status, &it.Payout, &it.Currency, &it.Campaign, &it.Offer, &it.SubID1, &it.Country, &it.IP); err == nil {
+			if loc != nil {
+				it.Time = it.TS.In(loc).Format("02.01 15:04:05")
+			} else {
+				it.Time = it.TS.Format("02.01 15:04:05")
+			}
+			out = append(out, it)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleUpdateConversion(w http.ResponseWriter, r *http.Request) {
+	clickID := strings.TrimSpace(chi.URLParam(r, "clickId"))
+	if clickID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "clickId required"})
+		return
+	}
+	var body struct {
+		TID    string  `json:"tid"`
+		Status string  `json:"status"`
+		Payout float64 `json:"payout"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	st := strings.ToLower(strings.TrimSpace(body.Status))
+	switch st {
+	case "lead", "sale", "deposit", "registration", "rejected", "trash":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status"})
+		return
+	}
+	var err error
+	if strings.TrimSpace(body.TID) != "" {
+		err = s.store.CH.Exec(r.Context(), `
+			ALTER TABLE traxio.conversions
+			UPDATE status = ?, payout = ?
+			WHERE click_id = ? AND tid = ?
+			SETTINGS mutations_sync = 1
+		`, st, body.Payout, clickID, strings.TrimSpace(body.TID))
+	} else {
+		err = s.store.CH.Exec(r.Context(), `
+			ALTER TABLE traxio.conversions
+			UPDATE status = ?, payout = ?
+			WHERE click_id = ?
+			SETTINGS mutations_sync = 1
+		`, st, body.Payout, clickID)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.recordAudit(r.Context(), r, "update_conversion", clickID, fmt.Sprintf("Статус=%s, Выплата=%.2f", st, body.Payout))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteConversion(w http.ResponseWriter, r *http.Request) {
+	clickID := strings.TrimSpace(chi.URLParam(r, "clickId"))
+	if clickID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "clickId required"})
+		return
+	}
+	tid := strings.TrimSpace(r.URL.Query().Get("tid"))
+	var err error
+	if tid != "" {
+		err = s.store.CH.Exec(r.Context(), `
+			ALTER TABLE traxio.conversions DELETE WHERE click_id = ? AND tid = ? SETTINGS mutations_sync = 1
+		`, clickID, tid)
+	} else {
+		err = s.store.CH.Exec(r.Context(), `
+			ALTER TABLE traxio.conversions DELETE WHERE click_id = ? SETTINGS mutations_sync = 1
+		`, clickID)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.recordAudit(r.Context(), r, "delete_conversion", clickID, "Удалена конверсия")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleUpdateCosts(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CampaignID string  `json:"campaignId"`

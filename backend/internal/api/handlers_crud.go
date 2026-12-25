@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1355,6 +1356,12 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			VALUES ($1, $2, now())
 			ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = now()
 		`, k, v)
+	}
+	// Apply ClickHouse TTL when clickhouse_ttl_days is updated
+	if ttlStr, ok := body["clickhouse_ttl_days"]; ok {
+		if days, err := strconv.Atoi(strings.TrimSpace(ttlStr)); err == nil && days >= 7 && days <= 3650 {
+			_ = s.store.CH.Exec(r.Context(), fmt.Sprintf("ALTER TABLE traxio.clicks MODIFY TTL ts + INTERVAL %d DAY", days))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

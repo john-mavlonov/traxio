@@ -144,6 +144,20 @@ export function App() {
     return () => window.removeEventListener('traxio:tz-changed', onTzChanged)
   }, [])
 
+  // Quick drill-down from ClickDetailsModal (Sub ID 1 / Offer -> Reports, IP -> Logs)
+  useEffect(() => {
+    const onDrill = (e: Event) => {
+      const d = (e as CustomEvent<{ target: 'reports' | 'logs'; field: string; value: string }>).detail
+      if (!d?.target) return
+      setSelectedCampaignId(null)
+      setEditingStreamId(null)
+      setActiveSection(d.target)
+      window.location.hash = `#/${d.target}`
+    }
+    window.addEventListener('traxio:drilldown', onDrill)
+    return () => window.removeEventListener('traxio:drilldown', onDrill)
+  }, [])
+
   useEffect(() => {
     if (!authenticated || routeMode !== 'admin') return
     api

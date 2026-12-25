@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2, Trash2 } from 'lucide-react'
+import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2, Trash2, Pencil } from 'lucide-react'
 import { api, getAuthToken } from '../api/client'
 import type { ClickLogEntry } from '../types/traxio'
 import type { DateRange } from '../components/ui/DateRangePicker'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
 import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal'
+import { DialogShell } from '../components/ui/DialogShell'
+import { CustomSelect } from '../components/ui/CustomSelect'
 import {
   BrowserIcon,
   ConnectionIcon,
@@ -25,7 +27,16 @@ import { useHashTab } from '../hooks/useHashTab'
 import { formatLanguageName } from '../utils/languageNames'
 
 const fmt = (v?: string) => (!v || v === '__unknown__' ? 'Неизвестный' : v)
-const LOG_TABS = ['clicks', 'postbacks'] as const
+const LOG_TABS = ['clicks', 'conversions', 'postbacks'] as const
+
+const CONV_STATUS_OPTIONS = [
+  { value: 'sale', label: 'Продажа (sale)' },
+  { value: 'lead', label: 'Лид / Холд (lead)' },
+  { value: 'deposit', label: 'Депозит (deposit)' },
+  { value: 'registration', label: 'Регистрация (registration)' },
+  { value: 'rejected', label: 'Отклонён (rejected)' },
+  { value: 'trash', label: 'Трэш (trash)' },
+]
 
 const LOG_COLUMNS: ColumnDef[] = RECENT_CLICKS_COLUMNS_OPTIONS.map((o) => ({
   id: o.value,
@@ -55,19 +66,46 @@ interface LogsPageProps {
 }
 
 export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
-  const [viewMode, setViewMode] = useHashTab<'clicks' | 'postbacks'>('tab', 'clicks', LOG_TABS)
+  const [viewMode, setViewMode] = useHashTab<'clicks' | 'conversions' | 'postbacks'>('tab', 'clicks', LOG_TABS)
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'allowed' | 'blocked'>('all')
+  const [convStatusFilter, setConvStatusFilter] = useState<string>('all')
   const [quickFilter, setQuickFilter] = useState<'all' | 'clean' | 'bot' | 'proxy' | 'conv' | 'rev'>('all')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => {
+    try {
+      const pending = sessionStorage.getItem('traxio_logs_search')
+      if (pending) {
+        sessionStorage.removeItem('traxio_logs_search')
+        return pending
+      }
+    } catch {
+      // ignore
+    }
+    return ''
+  })
   const [logs, setLogs] = useState<ClickLogEntry[]>([])
   const [totalLogs, setTotalLogs] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [conversions, setConversions] = useState<any[]>([])
+  const [editingConv, setEditingConv] = useState<{ clickId: string; tid: string; status: string; payout: string } | null>(null)
+  const [deletingConv, setDeletingConv] = useState<any | null>(null)
   const [postbacks, setPostbacks] = useState<any[]>([])
   const [deletingPb, setDeletingPb] = useState<any | null>(null)
   const [selected, setSelected] = useState<ClickLogEntry | null>(null)
   const [liveConnected, setLiveConnected] = useState(false)
   const [colsOpen, setColsOpen] = useState(false)
   const [selectedCols, setSelectedCols] = useTableColumns('logs', DEFAULT_LOG_COLUMNS)
+
+  useEffect(() => {
+    const onDrill = (e: Event) => {
+      const d = (e as CustomEvent<{ target: string; value: string }>).detail
+      if (d?.target === 'logs' && d.value) {
+        setViewMode('clicks')
+        setSearch(d.value)
+      }
+    }
+    window.addEventListener('traxio:drilldown', onDrill)
+    return () => window.removeEventListener('traxio:drilldown', onDrill)
+  }, [setViewMode])
 
   const colMap = new Map(LOG_COLUMNS.map((c) => [c.id, c]))
 
@@ -76,6 +114,19 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
       api
         .listPostbacks()
         .then((list) => setPostbacks(Array.isArray(list) ? list : []))
+        .catch(() => {})
+      return
+    }
+    if (viewMode === 'conversions') {
+      api
+        .listConversions({
+          from: dateRange.from,
+          to: dateRange.to,
+          status: convStatusFilter,
+          search,
+          limit: 250,
+        })
+        .then((list) => setConversions(Array.isArray(list) ? list : []))
         .catch(() => {})
       return
     }
@@ -104,7 +155,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
 
   useEffect(() => {
     loadLogs(false)
-  }, [viewMode, verdictFilter, search, dateRange.from, dateRange.to])
+  }, [viewMode, verdictFilter, convStatusFilter, search, dateRange.from, dateRange.to])
 
   useEffect(() => {
     const token = getAuthToken()
@@ -409,7 +460,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Switch: Clicks Log vs Postback Log (#19) */}
+          {/* Switch: Clicks Log vs Conversions vs Postback Log */}
           <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0D121D] border border-[#1E2638] text-[12.5px]">
             <button
               onClick={() => setViewMode('clicks')}
@@ -420,6 +471,14 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
               Логи кликов
             </button>
             <button
+              onClick={() => setViewMode('conversions')}
+              className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
+                viewMode === 'conversions' ? 'bg-[#3B82F6] text-white font-medium' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Конверсии
+            </button>
+            <button
               onClick={() => setViewMode('postbacks')}
               className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
                 viewMode === 'postbacks' ? 'bg-[#3B82F6] text-white font-medium' : 'text-slate-400 hover:text-slate-200'
@@ -428,6 +487,42 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
               Лог постбэков
             </button>
           </div>
+
+          {viewMode === 'conversions' && (
+            <>
+              <div className="relative w-full sm:w-56">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Click ID, TID, Sub ID, оффер..."
+                  className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#111622] border border-[#1E2638] focus:border-[#3B82F6] text-[13px] text-white placeholder-slate-500 focus:outline-none"
+                />
+              </div>
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-[#111622] border border-[#1E2638] text-[12px] overflow-x-auto max-w-full">
+                {[
+                  { id: 'all', label: 'Все' },
+                  { id: 'sale', label: 'Продажи' },
+                  { id: 'lead', label: 'Лиды' },
+                  { id: 'deposit', label: 'Депозиты' },
+                  { id: 'rejected', label: 'Отклонённые' },
+                ].map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setConvStatusFilter(st.id)}
+                    className={`px-2.5 py-1.5 rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                      convStatusFilter === st.id
+                        ? 'bg-[#1E2638] text-white font-medium'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
 
           {viewMode === 'clicks' && (
             <>
@@ -507,7 +602,121 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
         </div>
       </div>
 
-      {viewMode === 'postbacks' ? (
+      {viewMode === 'conversions' ? (
+        <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[12.5px]">
+              <thead>
+                <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
+                  <th className="py-3 px-4 whitespace-nowrap">Время</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Кампания</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Оффер</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Sub ID 1</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Страна</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Статус</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">Выплата</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Click ID / TID</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">Действия</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1E2638]/70">
+                {conversions.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-10 text-center text-slate-500">
+                      Конверсий за выбранный период нет
+                    </td>
+                  </tr>
+                ) : (
+                  conversions.map((cv, idx) => {
+                    const st = String(cv.status || '').toLowerCase()
+                    const isConfirmed = st === 'sale' || st === 'deposit'
+                    const isRej = st === 'rejected' || st === 'trash'
+                    return (
+                      <tr
+                        key={`${cv.clickId}-${cv.tid || idx}`}
+                        className={`hover:bg-[#161C2C]/70 transition-colors ${
+                          isConfirmed
+                            ? 'border-l-2 border-l-[#10B981] bg-[#10B981]/[0.03]'
+                            : isRej
+                              ? 'border-l-2 border-l-[#F43F5E]/70'
+                              : 'border-l-2 border-l-[#3B82F6]/60'
+                        }`}
+                      >
+                        <td className="py-2.5 px-4 font-mono text-slate-300 whitespace-nowrap">{cv.time}</td>
+                        <td className="py-2.5 px-3 text-slate-200 font-medium whitespace-nowrap">{cv.campaign || '—'}</td>
+                        <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">{cv.offer || '—'}</td>
+                        <td className="py-2.5 px-3 font-mono text-[#93C5FD] whitespace-nowrap">{cv.subId1 || '—'}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {cv.country ? <CountryBadge code={cv.country} /> : '—'}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium ${
+                              isRej
+                                ? 'bg-[#F43F5E]/12 text-[#FDA4AF]'
+                                : st === 'lead'
+                                  ? 'bg-[#3B82F6]/15 text-[#60A5FA]'
+                                  : 'bg-[#10B981]/15 text-[#34D399]'
+                            }`}
+                          >
+                            {st === 'sale'
+                              ? 'Продажа'
+                              : st === 'deposit'
+                                ? 'Депозит'
+                                : st === 'lead'
+                                  ? 'Лид'
+                                  : st === 'registration'
+                                    ? 'Регистрация'
+                                    : st === 'rejected'
+                                      ? 'Отклонён'
+                                      : st === 'trash'
+                                        ? 'Трэш'
+                                        : st}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#10B981] tabular-nums whitespace-nowrap">
+                          ${Number(cv.payout ?? 0).toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[11.5px] text-slate-400 whitespace-nowrap">
+                          <div>{cv.clickId}</div>
+                          {cv.tid && <div className="text-[10.5px] text-slate-500">TID: {cv.tid}</div>}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              title="Изменить статус или выплату"
+                              onClick={() =>
+                                setEditingConv({
+                                  clickId: cv.clickId,
+                                  tid: cv.tid || '',
+                                  status: cv.status || 'sale',
+                                  payout: String(Number(cv.payout ?? 0)),
+                                })
+                              }
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] cursor-pointer transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Удалить конверсию"
+                              onClick={() => setDeletingConv(cv)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : viewMode === 'postbacks' ? (
         <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[12.5px]">
@@ -663,9 +872,9 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                       )
                     }
                     return visibleLogs.map((entry: any) => {
-                      const hasRevenue = Number(entry.revenue) > 0 || Boolean(entry.conversionStatus)
+                      const hasRevenue = Number(entry.revenue) > 0 || Number(entry.conversions ?? 0) > 0 || Boolean(entry.conversionStatus)
                       const rowAccent = hasRevenue
-                        ? 'border-l-2 border-l-[#10B981]'
+                        ? 'border-l-2 border-l-[#10B981] bg-[#10B981]/[0.04]'
                         : entry.verdict === 'bot' || entry.verdict === 'blocked'
                           ? 'border-l-2 border-l-[#F43F5E]/70'
                           : entry.isProxy || entry.verdict === 'proxy'
@@ -703,6 +912,94 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
         </div>
       </div>
     )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingConv)}
+        title="Удалить конверсию?"
+        description={
+          deletingConv
+            ? `Конверсия по клику ${deletingConv.clickId} (${deletingConv.status}, $${Number(deletingConv.payout ?? 0).toFixed(2)}) будет удалена из статистики ClickHouse.`
+            : ''
+        }
+        confirmLabel="Удалить"
+        onClose={() => setDeletingConv(null)}
+        onConfirm={async () => {
+          if (!deletingConv) return
+          try {
+            await api.deleteConversion(deletingConv.clickId, deletingConv.tid)
+            onNotify?.('Конверсия удалена', 'success')
+            setDeletingConv(null)
+            loadLogs(false)
+          } catch (e) {
+            onNotify?.(e instanceof Error ? e.message : 'Ошибка удаления', 'error')
+          }
+        }}
+      />
+
+      <DialogShell
+        open={Boolean(editingConv)}
+        onClose={() => setEditingConv(null)}
+        maxWidthClass="max-w-sm"
+        title="Редактировать конверсию"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEditingConv(null)}
+              className="h-9 px-4 rounded-lg bg-[#0D121D] border border-[#1E2638] text-[12.5px] text-slate-300 hover:text-white cursor-pointer"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!editingConv) return
+                try {
+                  await api.updateConversion(editingConv.clickId, {
+                    tid: editingConv.tid,
+                    status: editingConv.status,
+                    payout: parseFloat(editingConv.payout) || 0,
+                  })
+                  onNotify?.('Конверсия обновлена', 'success')
+                  setEditingConv(null)
+                  loadLogs(false)
+                } catch (e) {
+                  onNotify?.(e instanceof Error ? e.message : 'Ошибка обновления', 'error')
+                }
+              }}
+              className="h-9 px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-[12.5px] font-medium text-white cursor-pointer"
+            >
+              Сохранить
+            </button>
+          </div>
+        }
+      >
+        {editingConv && (
+          <div className="space-y-3 text-[13px]">
+            <div className="text-[12px] text-slate-400">
+              Click ID: <span className="font-mono text-slate-200">{editingConv.clickId}</span>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[12px] text-slate-400">Статус</label>
+              <CustomSelect
+                value={editingConv.status}
+                options={CONV_STATUS_OPTIONS}
+                onChange={(status) => setEditingConv({ ...editingConv, status })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[12px] text-slate-400">Выплата (USD)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={editingConv.payout}
+                onChange={(e) => setEditingConv({ ...editingConv, payout: e.target.value })}
+                className="w-full h-9.5 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[13px] text-white focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+      </DialogShell>
 
       <ConfirmDeleteModal
         open={Boolean(deletingPb)}

@@ -117,11 +117,12 @@ type Landing struct {
 }
 
 type Offer struct {
-	ID           string  `json:"id"`
-	Name         string  `json:"name"`
-	NetworkID    *string `json:"networkId,omitempty"`
-	NetworkName  string  `json:"network"`
-	URL          string  `json:"url"`
+	ID                 string  `json:"id"`
+	Name               string  `json:"name"`
+	NetworkID          *string `json:"networkId,omitempty"`
+	NetworkName        string  `json:"network"`
+	NetworkOfferParams string  `json:"-"`
+	URL                string  `json:"url"`
 	Country      string  `json:"country"`
 	Payout       float64 `json:"payout"`
 	DailyCap     int     `json:"dailyCap"`

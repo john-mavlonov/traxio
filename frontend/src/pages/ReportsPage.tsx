@@ -177,7 +177,21 @@ export function ReportsPage({
         return []
     }
   }
-  const [filters, setFilters] = useState<ReportFilterRow[]>([])
+  const [filters, setFilters] = useState<ReportFilterRow[]>(() => {
+    try {
+      const raw = sessionStorage.getItem('traxio_report_drill')
+      if (raw) {
+        sessionStorage.removeItem('traxio_report_drill')
+        const parsed = JSON.parse(raw) as { field?: string; value?: string }
+        if (parsed.field && parsed.value) {
+          return [{ id: `drill-${Date.now()}`, field: parsed.field, op: 'eq', value: parsed.value }]
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return []
+  })
   const [rows, setRows] = useState<ReportRow[]>([])
   const [queryMs, setQueryMs] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -224,6 +238,26 @@ export function ReportsPage({
   useEffect(() => {
     runReport()
   }, [dateRange.from, dateRange.to])
+
+  useEffect(() => {
+    const onDrill = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { target?: string; field?: string; value?: string } | undefined
+      if (detail?.target === 'reports' && detail.field && detail.value) {
+        try {
+          sessionStorage.removeItem('traxio_report_drill')
+        } catch {
+          // ignore
+        }
+        const nextFilters: ReportFilterRow[] = [
+          { id: `drill-${Date.now()}`, field: detail.field, op: 'eq', value: detail.value },
+        ]
+        setFilters(nextFilters)
+        runReport(nextFilters)
+      }
+    }
+    window.addEventListener('traxio:drilldown', onDrill)
+    return () => window.removeEventListener('traxio:drilldown', onDrill)
+  }, [g1, g2, g3, dateRange.from, dateRange.to])
 
   const addFilter = () => {
     setFilters((prev) => [

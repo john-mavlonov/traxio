@@ -16,6 +16,7 @@ import {
   Search,
   Terminal,
   Link2,
+  ArrowUpRight,
 } from 'lucide-react'
 import { api } from '../api/client'
 import { formatLanguageName } from '../utils/languageNames'
@@ -188,6 +189,21 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
     setTimeout(() => setCopiedKey(null), 1500)
   }
 
+  const drillDown = (target: 'reports' | 'logs', field: string, value: string) => {
+    if (!value || value === '—' || value === '__unknown__') return
+    try {
+      if (target === 'logs') {
+        sessionStorage.setItem('traxio_logs_search', value)
+      } else {
+        sessionStorage.setItem('traxio_report_drill', JSON.stringify({ field, value }))
+      }
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent('traxio:drilldown', { detail: { target, field, value } }))
+    onClose()
+  }
+
   const allHeadersPlainText = Object.entries(rawParsed?.headers ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `${k}: ${v}`)
@@ -329,7 +345,24 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                   </div>
                   {(
                     [
-                      ['IP-адрес', click.ip || '—'],
+                      [
+                      'IP-адрес',
+                      click.ip ? (
+                        <span key="ip" className="inline-flex items-center gap-1.5">
+                          <span>{click.ip}</span>
+                          <button
+                            type="button"
+                            title="Найти все клики с этого IP в Логах"
+                            onClick={() => drillDown('logs', 'IP', click.ip)}
+                            className="p-0.5 rounded text-slate-500 hover:text-[#60A5FA] hover:bg-[#3B82F6]/15 cursor-pointer"
+                          >
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      ) : (
+                        '—'
+                      ),
+                    ],
                       ['Страна', <CountryBadge key="c" code={click.country} />],
                       ['Регион', fmt(click.region)],
                       ['Город', fmt(click.city)],
@@ -391,7 +424,24 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                   </div>
                   {(
                     [
-                      ['Sub ID 1', click.subId1 || '—'],
+                      [
+                        'Sub ID 1',
+                        click.subId1 ? (
+                          <span key="s1" className="inline-flex items-center gap-1.5">
+                            <span>{click.subId1}</span>
+                            <button
+                              type="button"
+                              title="Открыть отчёт по этому Sub ID 1"
+                              onClick={() => drillDown('reports', 'Sub ID 1', click.subId1)}
+                              className="p-0.5 rounded text-slate-500 hover:text-[#60A5FA] hover:bg-[#3B82F6]/15 cursor-pointer"
+                            >
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ) : (
+                          '—'
+                        ),
+                      ],
                       ['Sub ID 2', click.subId2 || '—'],
                       ['Sub ID 3', click.subId3 || '—'],
                       ['Sub ID 4', click.subId4 || '—'],

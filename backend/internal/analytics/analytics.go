@@ -64,6 +64,8 @@ type TopBlockRow struct {
 
 type DashboardResponse struct {
 	Summary      DashboardSummary         `json:"summary"`
+	PrevSummary  *DashboardSummary        `json:"prevSummary,omitempty"`
+	ChartMode    string                   `json:"chartMode"` // hourly | daily
 	Chart24h     []TrafficPoint           `json:"chart24h"`
 	TopBlocks    map[string][]TopBlockRow `json:"topBlocks"`
 	RecentClicks []models.ClickEvent      `json:"recentClicks"`
@@ -156,17 +158,13 @@ func (s *Service) ParseDateBoundsForSystemTZ(ctx context.Context, fromStr, toStr
 	return parseDateBounds(fromStr, toStr, sysOffMin)
 }
 
-func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr string, tzOffsetMin int, entities []string) (*DashboardResponse, error) {
-	_, sysOffMin, sysOffSec, _ := s.GetSystemTimezone(ctx)
-	from, to := parseDateBounds(fromStr, toStr, sysOffMin)
-
+func (s *Service) querySummary(ctx context.Context, campaignID string, from, to time.Time) DashboardSummary {
 	where := "ts >= ? AND ts <= ?"
 	args := []any{from, to}
 	if campaignID != "" && campaignID != "all" {
 		where += " AND campaign_id = ?"
 		args = append(args, campaignID)
 	}
-
 	var sum DashboardSummary
 	_ = s.store.CH.QueryRow(ctx, fmt.Sprintf(`
 		SELECT
@@ -186,12 +184,10 @@ func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr s
 		&sum.Bots, &sum.Proxies, &sum.EmptyReferrers, &sum.LPViews, &sum.Cost,
 	)
 
-	// LP Clicks
 	_ = s.store.CH.QueryRow(ctx, fmt.Sprintf(`
 		SELECT count() FROM traxio.lp_clicks WHERE %s
 	`, where), args...).Scan(&sum.LPClicks)
 
-	// Conversions
 	_ = s.store.CH.QueryRow(ctx, fmt.Sprintf(`
 		SELECT
 			count(),
@@ -215,36 +211,96 @@ func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr s
 	if sum.Cost > 0 {
 		sum.ROI = (sum.Profit / sum.Cost) * 100
 	}
+	return sum
+}
 
-	// Hourly Chart
-	chartMap := map[int]TrafficPoint{}
-	chartArgs := append([]any{sysOffSec}, args...)
-	rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
-		SELECT toHour(addSeconds(ts, ?)) AS h, count(), countIf(is_bot = 1)
-		FROM traxio.clicks
-		WHERE %s
-		GROUP BY h ORDER BY h
-	`, where), chartArgs...)
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var h uint8
-			var clicks, bots uint64
-			if err := rows.Scan(&h, &clicks, &bots); err == nil {
-				chartMap[int(h)] = TrafficPoint{
-					Hour:   fmt.Sprintf("%02d:00", h),
-					Clicks: clicks,
-					Bots:   bots,
+func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr string, tzOffsetMin int, entities []string) (*DashboardResponse, error) {
+	_, sysOffMin, sysOffSec, _ := s.GetSystemTimezone(ctx)
+	from, to := parseDateBounds(fromStr, toStr, sysOffMin)
+
+	where := "ts >= ? AND ts <= ?"
+	args := []any{from, to}
+	if campaignID != "" && campaignID != "all" {
+		where += " AND campaign_id = ?"
+		args = append(args, campaignID)
+	}
+
+	sum := s.querySummary(ctx, campaignID, from, to)
+
+	// Previous equal-length period summary for Dashboard Delta badges (+18% vs prev)
+	span := to.Sub(from) + time.Second
+	prevTo := from.Add(-time.Second)
+	prevFrom := prevTo.Add(-span + time.Second)
+	prevSum := s.querySummary(ctx, campaignID, prevFrom, prevTo)
+
+	// Chart: multi-day daily breakdown if span > 36h, otherwise 24h hourly breakdown
+	chartMode := "hourly"
+	var chart []TrafficPoint
+	if to.Sub(from) > 36*time.Hour {
+		chartMode = "daily"
+		dayMap := map[string]TrafficPoint{}
+		chartArgs := append([]any{sysOffSec}, args...)
+		rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
+			SELECT toString(toDate(addSeconds(ts, ?))) AS d, count(), countIf(is_bot = 1)
+			FROM traxio.clicks
+			WHERE %s
+			GROUP BY d ORDER BY d
+		`, where), chartArgs...)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var dStr string
+				var clicks, bots uint64
+				if err := rows.Scan(&dStr, &clicks, &bots); err == nil {
+					dayMap[dStr] = TrafficPoint{Clicks: clicks, Bots: bots}
 				}
 			}
 		}
-	}
-	chart := make([]TrafficPoint, 0, 24)
-	for h := 0; h < 24; h++ {
-		if pt, ok := chartMap[h]; ok {
-			chart = append(chart, pt)
-		} else {
-			chart = append(chart, TrafficPoint{Hour: fmt.Sprintf("%02d:00", h)})
+		startLocal := from.Add(time.Duration(sysOffSec) * time.Second)
+		endLocal := to.Add(time.Duration(sysOffSec) * time.Second)
+		curDay := time.Date(startLocal.Year(), startLocal.Month(), startLocal.Day(), 0, 0, 0, 0, time.UTC)
+		lastDay := time.Date(endLocal.Year(), endLocal.Month(), endLocal.Day(), 0, 0, 0, 0, time.UTC)
+		for !curDay.After(lastDay) && len(chart) < 366 {
+			iso := curDay.Format("2006-01-02")
+			label := curDay.Format("02.01")
+			if pt, ok := dayMap[iso]; ok {
+				pt.Hour = label
+				chart = append(chart, pt)
+			} else {
+				chart = append(chart, TrafficPoint{Hour: label})
+			}
+			curDay = curDay.AddDate(0, 0, 1)
+		}
+	} else {
+		chartMap := map[int]TrafficPoint{}
+		chartArgs := append([]any{sysOffSec}, args...)
+		rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
+			SELECT toHour(addSeconds(ts, ?)) AS h, count(), countIf(is_bot = 1)
+			FROM traxio.clicks
+			WHERE %s
+			GROUP BY h ORDER BY h
+		`, where), chartArgs...)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var h uint8
+				var clicks, bots uint64
+				if err := rows.Scan(&h, &clicks, &bots); err == nil {
+					chartMap[int(h)] = TrafficPoint{
+						Hour:   fmt.Sprintf("%02d:00", h),
+						Clicks: clicks,
+						Bots:   bots,
+					}
+				}
+			}
+		}
+		chart = make([]TrafficPoint, 0, 24)
+		for h := 0; h < 24; h++ {
+			if pt, ok := chartMap[h]; ok {
+				chart = append(chart, pt)
+			} else {
+				chart = append(chart, TrafficPoint{Hour: fmt.Sprintf("%02d:00", h)})
+			}
 		}
 	}
 
@@ -303,6 +359,8 @@ func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr s
 
 	return &DashboardResponse{
 		Summary:      sum,
+		PrevSummary:  &prevSum,
+		ChartMode:    chartMode,
 		Chart24h:     chart,
 		TopBlocks:    topBlocks,
 		RecentClicks: recent,

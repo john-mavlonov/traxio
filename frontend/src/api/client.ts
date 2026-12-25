@@ -120,6 +120,41 @@ export const api = {
   listPostbacks: () => request<any[]>('/api/postbacks'),
   deletePostback: (id: string) =>
     request<{ ok: boolean }>(`/api/postbacks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  listConversions: (params: { from?: string; to?: string; status?: string; search?: string; limit?: number }) => {
+    const qs = new URLSearchParams()
+    if (params.from) qs.set('from', params.from)
+    if (params.to) qs.set('to', params.to)
+    if (params.status && params.status !== 'all') qs.set('status', params.status)
+    if (params.search) qs.set('search', params.search)
+    if (params.limit) qs.set('limit', String(params.limit))
+    return request<
+      {
+        clickId: string
+        tid: string
+        ts: string
+        time: string
+        status: string
+        payout: number
+        currency: string
+        campaign: string
+        offer: string
+        subId1: string
+        country: string
+        ip: string
+      }[]
+    >(`/api/conversions?${qs.toString()}`)
+  },
+  updateConversion: (clickId: string, payload: { tid?: string; status: string; payout: number }) =>
+    request<{ ok: boolean }>(`/api/conversions/${encodeURIComponent(clickId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteConversion: (clickId: string, tid?: string) => {
+    const qs = tid ? `?tid=${encodeURIComponent(tid)}` : ''
+    return request<{ ok: boolean }>(`/api/conversions/${encodeURIComponent(clickId)}${qs}`, {
+      method: 'DELETE',
+    })
+  },
   updateCosts: (payload: { campaignId: string; from: string; to: string; totalCost: number; subId1?: string }) =>
     request<{ ok: boolean; clicks: number; cpc: number }>('/api/costs/update', {
       method: 'POST',

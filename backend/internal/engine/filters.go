@@ -26,6 +26,7 @@ type EvalInput struct {
 	IsUniqueStream   bool
 	IsUniqueGlobal   bool
 	GeoIndex         *GeoIndex
+	TZOffsetMin      int
 }
 
 func EvaluateStreamFilters(ctx context.Context, rdb *redis.Client, stream models.Stream, in EvalInput) (bool, string) {
@@ -159,7 +160,7 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 	case "limit":
 		return checkClickLimit(ctx, rdb, in.StreamID, f.Value)
 	case "schedule":
-		return checkSchedule(f.Value)
+		return checkSchedule(f.Value, in.TZOffsetMin)
 	default:
 		return true
 	}
@@ -378,8 +379,8 @@ func checkClickLimit(ctx context.Context, rdb *redis.Client, streamID, raw strin
 	return cur < limit
 }
 
-func checkSchedule(raw string) bool {
-	// Basic HH:MM-HH:MM schedule check (UTC)
+func checkSchedule(raw string, tzOffsetMin int) bool {
+	// HH:MM-HH:MM schedule check in system timezone, supporting overnight intervals (e.g. 22:00-06:00)
 	re := regexp.MustCompile(`(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})`)
 	m := re.FindStringSubmatch(raw)
 	if len(m) != 5 {
@@ -389,11 +390,15 @@ func checkSchedule(raw string) bool {
 	sm, _ := strconv.Atoi(m[2])
 	eh, _ := strconv.Atoi(m[3])
 	em, _ := strconv.Atoi(m[4])
-	now := time.Now().UTC()
+	now := time.Now().UTC().Add(time.Duration(tzOffsetMin) * time.Minute)
 	cur := now.Hour()*60 + now.Minute()
 	start := sh*60 + sm
 	end := eh*60 + em
-	return cur >= start && cur <= end
+	if start <= end {
+		return cur >= start && cur <= end
+	}
+	// Overnight window (e.g. 22:00 - 06:00)
+	return cur >= start || cur <= end
 }
 
 // matchHTTPHeaderRules evaluates arbitrary HTTP header rules in format:

@@ -69,6 +69,8 @@ interface LiveDashboardData {
     profit: number
     roi: number
   }
+  prevSummary?: LiveDashboardData['summary'] | null
+  chartMode?: 'hourly' | 'daily'
   chart24h: { hour: string; clicks: number; bots: number; leads: number }[]
   topBlocks: Record<string, TopBlockRow[]>
   recentClicks: ClickLogEntry[]
@@ -337,6 +339,8 @@ export function DashboardPage({
         if (res && res.summary) {
           setData({
             summary: res.summary,
+            prevSummary: res.prevSummary ?? null,
+            chartMode: res.chartMode === 'daily' ? 'daily' : 'hourly',
             chart24h: Array.isArray(res.chart24h) && res.chart24h.length > 0 ? res.chart24h : EMPTY_DASHBOARD.chart24h,
             topBlocks: res.topBlocks ?? {},
             recentClicks: Array.isArray(res.recentClicks) ? res.recentClicks : [],
@@ -419,6 +423,29 @@ export function DashboardPage({
                     ? 'text-[#F59E0B]'
                     : 'text-white'
 
+            // Compute Delta % vs previous equal-length period
+            let deltaPct: number | null = null
+            if (data.prevSummary) {
+              const curNum = parseMetricNum(val.text)
+              const prevNum = parseMetricNum(computeMetricValue(metricKey, data.prevSummary).text)
+              if (prevNum > 0) {
+                deltaPct = ((curNum - prevNum) / Math.abs(prevNum)) * 100
+              } else if (curNum > 0) {
+                deltaPct = 100
+              }
+            }
+            const lowerIsBetter =
+              metricKey === 'bots' ||
+              metricKey === 'bots_percent' ||
+              metricKey === 'proxies' ||
+              metricKey === 'rejected' ||
+              metricKey === 'trash' ||
+              metricKey === 'cost'
+            const deltaGood =
+              deltaPct !== null && (lowerIsBetter ? deltaPct < 0 : deltaPct > 0)
+            const deltaBad =
+              deltaPct !== null && (lowerIsBetter ? deltaPct > 0 : deltaPct < 0)
+
             return (
               <div
                 key={metricKey}
@@ -437,11 +464,29 @@ export function DashboardPage({
                     </span>
                   )}
                 </div>
-                <div
-                  title={val.text}
-                  className={`mt-2 text-[19px] sm:text-[23px] font-bold tracking-tight tabular-nums leading-tight break-words ${colorClass}`}
-                >
-                  {val.text}
+                <div className="mt-2 flex items-baseline justify-between gap-2 flex-wrap">
+                  <div
+                    title={val.text}
+                    className={`text-[19px] sm:text-[23px] font-bold tracking-tight tabular-nums leading-tight break-words ${colorClass}`}
+                  >
+                    {val.text}
+                  </div>
+                  {deltaPct !== null && Math.abs(deltaPct) >= 0.5 && (
+                    <UiTooltip content="Изменение относительно предыдущего аналогичного периода">
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-mono font-semibold tabular-nums ${
+                          deltaGood
+                            ? 'bg-[#10B981]/12 text-[#34D399]'
+                            : deltaBad
+                              ? 'bg-[#F43F5E]/12 text-[#FDA4AF]'
+                              : 'bg-slate-500/12 text-slate-400'
+                        }`}
+                      >
+                        {deltaPct > 0 ? '+' : ''}
+                        {Math.abs(deltaPct) >= 100 ? Math.round(deltaPct) : deltaPct.toFixed(0)}%
+                      </span>
+                    </UiTooltip>
+                  )}
                 </div>
               </div>
             )
@@ -547,7 +592,9 @@ export function DashboardPage({
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="text-[14.5px] font-semibold text-white">Трафик и клоакинг за 24ч</h2>
+            <h2 className="text-[14.5px] font-semibold text-white">
+              {data.chartMode === 'daily' ? 'Трафик и клоакинг по дням' : 'Трафик и клоакинг за 24ч'}
+            </h2>
             <p className="text-[12px] text-slate-500 mt-0.5">
               ClickHouse Live • период:{' '}
               {dateRange.from === dateRange.to ? dateRange.from : `${dateRange.from} — ${dateRange.to}`}
@@ -810,9 +857,9 @@ export function DashboardPage({
                   </tr>
                 ) : (
                   data.recentClicks.map((log: any) => {
-                    const hasRevenue = Number(log.revenue) > 0 || Boolean(log.conversionStatus)
+                    const hasRevenue = Number(log.revenue) > 0 || Number(log.conversions ?? 0) > 0 || Boolean(log.conversionStatus)
                     const rowAccent = hasRevenue
-                      ? 'border-l-2 border-l-[#10B981]'
+                      ? 'border-l-2 border-l-[#10B981] bg-[#10B981]/[0.04]'
                       : log.verdict === 'bot'
                         ? 'border-l-2 border-l-[#F43F5E]/70'
                         : log.verdict === 'proxy'

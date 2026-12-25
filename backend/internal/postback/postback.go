@@ -2,6 +2,7 @@ package postback
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -45,51 +46,111 @@ func normalizeStatus(raw string) string {
 	}
 }
 
-func (s *Service) HandleIncoming(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	subid := strings.TrimSpace(q.Get("subid"))
-	if subid == "" {
-		subid = strings.TrimSpace(q.Get("click_id"))
+func extractParams(r *http.Request) map[string]string {
+	out := map[string]string{}
+	for k, vals := range r.URL.Query() {
+		if len(vals) > 0 {
+			out[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(vals[0])
+		}
 	}
+	if r.Method == http.MethodPost && r.Body != nil {
+		ct := strings.ToLower(r.Header.Get("Content-Type"))
+		if strings.Contains(ct, "application/json") {
+			var m map[string]any
+			if err := json.NewDecoder(io.LimitReader(r.Body, 32768)).Decode(&m); err == nil {
+				for k, v := range m {
+					key := strings.ToLower(strings.TrimSpace(k))
+					switch val := v.(type) {
+					case string:
+						if strings.TrimSpace(val) != "" {
+							out[key] = strings.TrimSpace(val)
+						}
+					case float64:
+						out[key] = strconv.FormatFloat(val, 'f', -1, 64)
+					}
+				}
+			}
+		} else {
+			if err := r.ParseForm(); err == nil {
+				for k, vals := range r.PostForm {
+					if len(vals) > 0 && strings.TrimSpace(vals[0]) != "" {
+						out[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(vals[0])
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func firstParam(m map[string]string, keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(m[k]); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (s *Service) HandleIncoming(w http.ResponseWriter, r *http.Request) {
+	params := extractParams(r)
+	subid := firstParam(params, "subid", "click_id", "cid", "clickid")
 	if subid == "" {
 		http.Error(w, `{"error":"subid is required"}`, http.StatusBadRequest)
 		return
 	}
 
-	status := normalizeStatus(q.Get("status"))
-	tid := strings.TrimSpace(q.Get("tid"))
-	currency := strings.ToUpper(strings.TrimSpace(q.Get("currency")))
+	status := normalizeStatus(firstParam(params, "status", "action", "goal"))
+	tid := firstParam(params, "tid", "transaction_id", "txid", "lead_id")
+	currency := strings.ToUpper(firstParam(params, "currency", "curr"))
 	if currency == "" {
 		currency = "USD"
 	}
 
-	payoutStr := strings.TrimSpace(q.Get("payout"))
-	if payoutStr == "" {
-		payoutStr = strings.TrimSpace(q.Get("revenue"))
-	}
+	payoutStr := firstParam(params, "payout", "sum", "revenue", "amount")
 	payout, _ := strconv.ParseFloat(payoutStr, 64)
 
 	ctx := r.Context()
 
-	// Lookup click metadata from ClickHouse (campaign_id, offer_id)
-	var campaignID, offerID string
+	// Lookup click metadata from ClickHouse (campaign_id, offer_id, sub_ids)
+	var campaignID, offerID, s1, s2, s3, s4, s5 string
 	_ = s.store.CH.QueryRow(ctx, `
-		SELECT campaign_id, offer_id FROM traxio.clicks WHERE click_id = ? LIMIT 1
-	`, subid).Scan(&campaignID, &offerID)
+		SELECT campaign_id, offer_id, sub_id_1, sub_id_2, sub_id_3, sub_id_4, sub_id_5
+		FROM traxio.clicks WHERE click_id = ? LIMIT 1
+	`, subid).Scan(&campaignID, &offerID, &s1, &s2, &s3, &s4, &s5)
 
-	err := s.store.CH.Exec(ctx, `
-		INSERT INTO traxio.conversions (click_id, tid, ts, campaign_id, offer_id, status, payout, currency)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, subid, tid, time.Now().UTC(), campaignID, offerID, status, payout, currency)
+	// Deduplication: if (click_id, tid) already exists, update status & payout instead of duplicating revenue!
+	var existingCount uint64
+	if tid != "" {
+		_ = s.store.CH.QueryRow(ctx, `
+			SELECT count() FROM traxio.conversions WHERE click_id = ? AND tid = ?
+		`, subid, tid).Scan(&existingCount)
+	}
+
+	now := time.Now().UTC()
+	var err error
+	if existingCount > 0 {
+		err = s.store.CH.Exec(ctx, `
+			ALTER TABLE traxio.conversions
+			UPDATE status = ?, payout = ?, currency = ?, ts = ?
+			WHERE click_id = ? AND tid = ?
+			SETTINGS mutations_sync = 1
+		`, status, payout, currency, now, subid, tid)
+	} else {
+		err = s.store.CH.Exec(ctx, `
+			INSERT INTO traxio.conversions (click_id, tid, ts, campaign_id, offer_id, status, payout, currency)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`, subid, tid, now, campaignID, offerID, status, payout, currency)
+	}
 	if err != nil {
-		log.Printf("postback insert error: %v", err)
+		log.Printf("postback store error: %v", err)
 		http.Error(w, `{"error":"failed to store conversion"}`, http.StatusInternalServerError)
 		return
 	}
 
-	// Increment daily offer cap counter in Redis for approved/lead conversions
-	if offerID != "" && s.store.Redis != nil && (status == "lead" || status == "sale") {
-		capKey := "traxio:cap:offer:" + offerID + ":" + time.Now().UTC().Format("2006-01-02")
+	// Increment daily offer cap counter in Redis for new lead/sale/deposit conversions
+	if existingCount == 0 && offerID != "" && s.store.Redis != nil && (status == "lead" || status == "sale" || status == "deposit") {
+		capKey := "traxio:cap:offer:" + offerID + ":" + now.Format("2006-01-02")
 		pipe := s.store.Redis.Pipeline()
 		pipe.Incr(ctx, capKey)
 		pipe.Expire(ctx, capKey, 48*time.Hour)
@@ -97,14 +158,18 @@ func (s *Service) HandleIncoming(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Log incoming postback in ClickHouse postback_logs
+	respLabel := "ok"
+	if existingCount > 0 {
+		respLabel = "updated (dedup)"
+	}
 	_ = s.store.CH.Exec(ctx, `
 		INSERT INTO traxio.postback_logs (id, ts, direction, click_id, campaign_id, status, payout, url, http_code, response_body)
-		VALUES (?, ?, 'in', ?, ?, ?, ?, ?, 200, 'ok')
-	`, uuid.NewString()[:12], time.Now().UTC(), subid, campaignID, status, payout, r.URL.String())
+		VALUES (?, ?, 'in', ?, ?, ?, ?, ?, 200, ?)
+	`, uuid.NewString()[:12], now, subid, campaignID, status, payout, r.URL.String(), respLabel)
 
-	// Optional outgoing S2S postback to Traffic Source
-	if campaignID != "" {
-		go s.fireOutgoingPostback(campaignID, subid, status, payout)
+	// Optional outgoing S2S postback to Traffic Source (skip rejected/trash)
+	if campaignID != "" && status != "rejected" && status != "trash" {
+		go s.fireOutgoingPostback(campaignID, subid, tid, status, currency, payout, s1, s2, s3, s4, s5)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -112,7 +177,7 @@ func (s *Service) HandleIncoming(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"ok":true,"status":"` + status + `"}`))
 }
 
-func (s *Service) fireOutgoingPostback(campaignID, subid, status string, payout float64) {
+func (s *Service) fireOutgoingPostback(campaignID, subid, tid, status, currency string, payout float64, s1, s2, s3, s4, s5 string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -129,8 +194,16 @@ func (s *Service) fireOutgoingPostback(campaignID, subid, status string, payout 
 
 	finalURL := strings.NewReplacer(
 		"{subid}", subid,
+		"{click_id}", subid,
+		"{tid}", tid,
 		"{status}", status,
 		"{payout}", strconv.FormatFloat(payout, 'f', 2, 64),
+		"{currency}", currency,
+		"{sub_id_1}", s1,
+		"{sub_id_2}", s2,
+		"{sub_id_3}", s3,
+		"{sub_id_4}", s4,
+		"{sub_id_5}", s5,
 	).Replace(pbURL)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, finalURL, nil)
