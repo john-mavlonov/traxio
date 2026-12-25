@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2, Trash2, Pencil } from 'lucide-react'
 import { api, getAuthToken } from '../api/client'
 import type { ClickLogEntry } from '../types/traxio'
-import type { DateRange } from '../components/ui/DateRangePicker'
+import { getTodayInSystemTimezone, type DateRange } from '../components/ui/DateRangePicker'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
 import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal'
 import { DialogShell } from '../components/ui/DialogShell'
@@ -166,8 +166,9 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
     es.onmessage = (evt) => {
       try {
         const entry = JSON.parse(evt.data) as ClickLogEntry
-        // Only prepend live clicks if today is inside the currently selected date range
-        const today = new Date().toISOString().slice(0, 10)
+        // Only prepend live clicks if today (in system timezone) is inside the selected date range
+        const d = getTodayInSystemTimezone()
+        const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
         if (today >= dateRange.from && today <= dateRange.to) {
           setLogs((prev) => [entry, ...prev].slice(0, 500))
           setTotalLogs((t) => t + 1)
@@ -603,7 +604,21 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
       </div>
 
       {viewMode === 'conversions' ? (
-        <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
+        <div className="space-y-3">
+          {conversions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-[#111622] border border-[#1E2638] text-[12.5px]">
+              <span className="text-slate-400">
+                Найдено конверсий: <span className="font-mono font-semibold text-white">{conversions.length}</span>
+              </span>
+              <span className="text-slate-400">
+                Сумма выплат:{' '}
+                <span className="font-mono font-semibold text-[#10B981]">
+                  ${conversions.reduce((acc, c) => acc + Number(c.payout ?? 0), 0).toFixed(2)}
+                </span>
+              </span>
+            </div>
+          )}
+          <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[12.5px]">
               <thead>
@@ -678,8 +693,8 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                           ${Number(cv.payout ?? 0).toFixed(2)}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11.5px] text-slate-400 whitespace-nowrap">
-                          <div>{cv.clickId}</div>
-                          {cv.tid && <div className="text-[10.5px] text-slate-500">TID: {cv.tid}</div>}
+                          <CopyableText text={String(cv.clickId ?? '')} maxWidthClass="max-w-[140px]" />
+                          {cv.tid && <div className="text-[10.5px] text-slate-500 mt-0.5">TID: {cv.tid}</div>}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
@@ -714,6 +729,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                 )}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       ) : viewMode === 'postbacks' ? (

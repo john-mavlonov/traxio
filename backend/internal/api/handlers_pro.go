@@ -540,7 +540,7 @@ func (s *Server) handleListConversions(w http.ResponseWriter, r *http.Request) {
 			ifNull(cl.sub_id_1, '') AS sub_id_1,
 			ifNull(cl.country, '') AS country,
 			ifNull(cl.ip, '') AS ip
-		FROM traxio.conversions AS cv
+		FROM traxio.conversions FINAL AS cv
 		LEFT JOIN (
 			SELECT click_id, any(campaign_name) AS campaign_name, any(offer_name) AS offer_name,
 			       any(sub_id_1) AS sub_id_1, any(country) AS country, any(ip) AS ip
@@ -608,23 +608,35 @@ func (s *Server) handleUpdateConversion(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status"})
 		return
 	}
-	var err error
-	if strings.TrimSpace(body.TID) != "" {
-		err = s.store.CH.Exec(r.Context(), `
-			ALTER TABLE traxio.conversions
-			UPDATE status = ?, payout = ?
-			WHERE click_id = ? AND tid = ?
-			SETTINGS mutations_sync = 1
-		`, st, body.Payout, clickID, strings.TrimSpace(body.TID))
-	} else {
-		err = s.store.CH.Exec(r.Context(), `
-			ALTER TABLE traxio.conversions
-			UPDATE status = ?, payout = ?
-			WHERE click_id = ?
-			SETTINGS mutations_sync = 1
-		`, st, body.Payout, clickID)
+	tid := strings.TrimSpace(body.TID)
+	var campaignID, offerID, currency string
+	var origTS time.Time
+	_ = s.store.CH.QueryRow(r.Context(), `
+		SELECT campaign_id, offer_id, currency, ts
+		FROM traxio.conversions FINAL
+		WHERE click_id = ? AND tid = ?
+		LIMIT 1
+	`, clickID, tid).Scan(&campaignID, &offerID, &currency, &origTS)
+	if currency == "" {
+		currency = "USD"
 	}
-	if err != nil {
+	if origTS.IsZero() {
+		origTS = time.Now().UTC()
+	}
+
+	// DELETE + INSERT because status is part of ORDER BY (click_id, tid, status) in ClickHouse
+	if err := s.store.CH.Exec(r.Context(), `
+		ALTER TABLE traxio.conversions
+		DELETE WHERE click_id = ? AND tid = ?
+		SETTINGS mutations_sync = 1
+	`, clickID, tid); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := s.store.CH.Exec(r.Context(), `
+		INSERT INTO traxio.conversions (click_id, tid, ts, campaign_id, offer_id, status, payout, currency)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, clickID, tid, origTS, campaignID, offerID, st, body.Payout, currency); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -639,16 +651,9 @@ func (s *Server) handleDeleteConversion(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	tid := strings.TrimSpace(r.URL.Query().Get("tid"))
-	var err error
-	if tid != "" {
-		err = s.store.CH.Exec(r.Context(), `
-			ALTER TABLE traxio.conversions DELETE WHERE click_id = ? AND tid = ? SETTINGS mutations_sync = 1
-		`, clickID, tid)
-	} else {
-		err = s.store.CH.Exec(r.Context(), `
-			ALTER TABLE traxio.conversions DELETE WHERE click_id = ? SETTINGS mutations_sync = 1
-		`, clickID)
-	}
+	err := s.store.CH.Exec(r.Context(), `
+		ALTER TABLE traxio.conversions DELETE WHERE click_id = ? AND tid = ? SETTINGS mutations_sync = 1
+	`, clickID, tid)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

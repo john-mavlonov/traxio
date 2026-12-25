@@ -527,6 +527,7 @@ func (s *Server) handleListStreamHistory(w http.ResponseWriter, r *http.Request)
 		CreatedAt string        `json:"createdAt"`
 		Snapshot  models.Stream `json:"snapshot"`
 	}
+	sysLoc, _, _, _ := s.analytics.GetSystemTimezone(r.Context())
 	out := []historyItem{}
 	for rows.Next() {
 		var it historyItem
@@ -534,7 +535,11 @@ func (s *Server) handleListStreamHistory(w http.ResponseWriter, r *http.Request)
 		var ts time.Time
 		if err := rows.Scan(&it.ID, &it.Actor, &it.Summary, &raw, &ts); err == nil {
 			_ = json.Unmarshal(raw, &it.Snapshot)
-			it.CreatedAt = ts.UTC().Format("2006-01-02 15:04:05 UTC")
+			if sysLoc != nil {
+				it.CreatedAt = ts.In(sysLoc).Format("02.01.2006 15:04:05")
+			} else {
+				it.CreatedAt = ts.UTC().Format("02.01.2006 15:04:05")
+			}
 			out = append(out, it)
 		}
 	}
@@ -1493,10 +1498,11 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = now()
 		`, k, v)
 	}
-	// Apply ClickHouse TTL when clickhouse_ttl_days is updated
+	// Apply ClickHouse TTL when clickhouse_ttl_days is updated (ts is DateTime64 so wrap with toDateTime)
 	if ttlStr, ok := body["clickhouse_ttl_days"]; ok {
 		if days, err := strconv.Atoi(strings.TrimSpace(ttlStr)); err == nil && days >= 7 && days <= 3650 {
-			_ = s.store.CH.Exec(r.Context(), fmt.Sprintf("ALTER TABLE traxio.clicks MODIFY TTL ts + INTERVAL %d DAY", days))
+			_ = s.store.CH.Exec(r.Context(), fmt.Sprintf("ALTER TABLE traxio.clicks MODIFY TTL toDateTime(ts) + INTERVAL %d DAY", days))
+			_ = s.store.CH.Exec(r.Context(), fmt.Sprintf("ALTER TABLE traxio.lp_clicks MODIFY TTL toDateTime(ts) + INTERVAL %d DAY", days))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

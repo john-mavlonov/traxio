@@ -425,18 +425,23 @@ export function DashboardPage({
 
             // Compute Delta % vs previous equal-length period
             let deltaPct: number | null = null
+            let prevText = ''
             if (data.prevSummary) {
+              const prevMetric = computeMetricValue(metricKey, data.prevSummary)
+              prevText = prevMetric.text
               const curNum = parseMetricNum(val.text)
-              const prevNum = parseMetricNum(computeMetricValue(metricKey, data.prevSummary).text)
-              if (prevNum > 0) {
+              const prevNum = parseMetricNum(prevMetric.text)
+              if (prevNum !== 0) {
                 deltaPct = ((curNum - prevNum) / Math.abs(prevNum)) * 100
               } else if (curNum > 0) {
                 deltaPct = 100
+              } else if (curNum < 0) {
+                deltaPct = -100
               }
             }
             const lowerIsBetter =
               metricKey === 'bots' ||
-              metricKey === 'bots_percent' ||
+              metricKey === 'bot_pct' ||
               metricKey === 'proxies' ||
               metricKey === 'rejected' ||
               metricKey === 'trash' ||
@@ -472,7 +477,7 @@ export function DashboardPage({
                     {val.text}
                   </div>
                   {deltaPct !== null && Math.abs(deltaPct) >= 0.5 && (
-                    <UiTooltip content="Изменение относительно предыдущего аналогичного периода">
+                    <UiTooltip content={`Было: ${prevText} → Стало: ${val.text} (к прошлому периоду)`}>
                       <span
                         className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-mono font-semibold tabular-nums ${
                           deltaGood

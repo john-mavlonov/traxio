@@ -119,29 +119,30 @@ func (s *Service) HandleIncoming(w http.ResponseWriter, r *http.Request) {
 		FROM traxio.clicks WHERE click_id = ? LIMIT 1
 	`, subid).Scan(&campaignID, &offerID, &s1, &s2, &s3, &s4, &s5)
 
-	// Deduplication: if (click_id, tid) already exists, update status & payout instead of duplicating revenue!
+	// Deduplication: if (click_id, tid) already exists, DELETE + INSERT instead of UPDATE
+	// (because status is part of ORDER BY (click_id, tid, status) in ReplacingMergeTree!)
 	var existingCount uint64
 	if tid != "" {
 		_ = s.store.CH.QueryRow(ctx, `
-			SELECT count() FROM traxio.conversions WHERE click_id = ? AND tid = ?
+			SELECT count() FROM traxio.conversions FINAL WHERE click_id = ? AND tid = ?
 		`, subid, tid).Scan(&existingCount)
 	}
 
 	now := time.Now().UTC()
 	var err error
 	if existingCount > 0 {
-		err = s.store.CH.Exec(ctx, `
+		if delErr := s.store.CH.Exec(ctx, `
 			ALTER TABLE traxio.conversions
-			UPDATE status = ?, payout = ?, currency = ?, ts = ?
-			WHERE click_id = ? AND tid = ?
+			DELETE WHERE click_id = ? AND tid = ?
 			SETTINGS mutations_sync = 1
-		`, status, payout, currency, now, subid, tid)
-	} else {
-		err = s.store.CH.Exec(ctx, `
-			INSERT INTO traxio.conversions (click_id, tid, ts, campaign_id, offer_id, status, payout, currency)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		`, subid, tid, now, campaignID, offerID, status, payout, currency)
+		`, subid, tid); delErr != nil {
+			log.Printf("postback dedup delete error: %v", delErr)
+		}
 	}
+	err = s.store.CH.Exec(ctx, `
+		INSERT INTO traxio.conversions (click_id, tid, ts, campaign_id, offer_id, status, payout, currency)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, subid, tid, now, campaignID, offerID, status, payout, currency)
 	if err != nil {
 		log.Printf("postback store error: %v", err)
 		http.Error(w, `{"error":"failed to store conversion"}`, http.StatusInternalServerError)
