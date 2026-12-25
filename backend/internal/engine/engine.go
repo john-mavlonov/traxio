@@ -50,6 +50,9 @@ type Engine struct {
 
 	pendingJSMu sync.Mutex
 	pendingJS   map[string]*PendingJSChallenge
+
+	lpTelMu sync.Mutex
+	lpTel   map[string]PendingLPTelemetry
 }
 
 func New(store *db.Store, detector *Detector) *Engine {
@@ -59,6 +62,7 @@ func New(store *db.Store, detector *Detector) *Engine {
 		clickCh:   make(chan models.ClickEvent, 8192),
 		subs:      make(map[chan models.ClickEvent]struct{}),
 		pendingJS: make(map[string]*PendingJSChallenge),
+		lpTel:     make(map[string]PendingLPTelemetry),
 	}
 	e.snap.Store(&Snapshot{
 		ByAlias:  map[string]*models.Campaign{},

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -61,6 +62,156 @@ type PendingJSChallenge struct {
 	RedirectURL string
 	CreatedAt   time.Time
 	Timer       *time.Timer
+}
+
+type PendingLPTelemetry struct {
+	Click     models.ClickEvent
+	CreatedAt time.Time
+}
+
+// RegisterLPTelemetryToken registers a short-lived one-time token for a local landing/preland visit
+// so the auto-injected JS telemetry script can enrich the ClickHouse row with GPU/screen/timezone/fingerprint.
+func (e *Engine) RegisterLPTelemetryToken(ev models.ClickEvent) string {
+	token := uuid.NewString()
+	e.lpTelMu.Lock()
+	if len(e.lpTel) > 20000 {
+		for k, v := range e.lpTel {
+			if time.Since(v.CreatedAt) > 10*time.Minute {
+				delete(e.lpTel, k)
+			}
+		}
+	}
+	e.lpTel[token] = PendingLPTelemetry{Click: ev, CreatedAt: time.Now()}
+	e.lpTelMu.Unlock()
+	return token
+}
+
+func evaluateJSTelemetry(ev *models.ClickEvent, payload JSTelemetryPayload) JSTelemetrySummary {
+	if m := strings.TrimSpace(payload.Model); m != "" {
+		ev.DeviceModel = m
+	}
+	if pv := strings.TrimSpace(payload.PlatformVersion); pv != "" {
+		if ev.OS == "Windows" {
+			parts := strings.Split(pv, ".")
+			if len(parts) > 0 {
+				major := 0
+				_, _ = fmt.Sscanf(parts[0], "%d", &major)
+				if major >= 13 {
+					ev.OSVersion = "11"
+				} else if major >= 1 {
+					ev.OSVersion = "10"
+				}
+			}
+		} else if ev.OSVersion == "" {
+			ev.OSVersion = pv
+		}
+	}
+	if bv := strings.TrimSpace(payload.BrowserFullVersion); bv != "" {
+		ev.BrowserVersion = bv
+	}
+
+	risk := 0
+	reasons := make([]string, 0, 4)
+
+	if payload.Webdriver {
+		risk += 80
+		reasons = append(reasons, "navigator.webdriver = true (Headless / Automation)")
+	}
+	if len(payload.AutomationFlags) > 0 {
+		risk += 75
+		reasons = append(reasons, "Следы автоматизации: "+strings.Join(payload.AutomationFlags, ", "))
+	}
+	gpuLow := strings.ToLower(strings.TrimSpace(payload.GPU))
+	if gpuLow != "" && (strings.Contains(gpuLow, "swiftshader") ||
+		strings.Contains(gpuLow, "llvmpipe") ||
+		strings.Contains(gpuLow, "software rasterizer") ||
+		strings.Contains(gpuLow, "mesa offscreen")) {
+		risk += 65
+		reasons = append(reasons, "Серверная/виртуальная GPU: "+payload.GPU)
+	}
+	if ev.DeviceType == "Мобильные" && payload.MaxTouchPoints == 0 {
+		risk += 60
+		reasons = append(reasons, "Спуфинг мобильного UA (maxTouchPoints = 0)")
+	}
+	if payload.ScreenWidth <= 0 || payload.ScreenHeight <= 0 {
+		risk += 55
+		reasons = append(reasons, "Нулевое разрешение экрана (headless)")
+	}
+
+	return JSTelemetrySummary{
+		Passed:             risk < 60,
+		RiskScore:          risk,
+		Reasons:            reasons,
+		GPU:                strings.TrimSpace(payload.GPU),
+		Screen:             strings.TrimSpace(payload.Screen),
+		DPR:                payload.DPR,
+		MaxTouchPoints:     payload.MaxTouchPoints,
+		CPU:                payload.CPU,
+		MemoryGB:           payload.MemoryGB,
+		Timezone:           strings.TrimSpace(payload.Timezone),
+		Languages:          payload.Languages,
+		Model:              strings.TrimSpace(payload.Model),
+		PlatformVersion:    strings.TrimSpace(payload.PlatformVersion),
+		BrowserFullVersion: strings.TrimSpace(payload.BrowserFullVersion),
+		Architecture:       strings.TrimSpace(payload.Architecture),
+		Webdriver:          payload.Webdriver,
+		Fingerprint:        strings.TrimSpace(payload.Fingerprint),
+		ElapsedMs:          payload.ElapsedMs,
+	}
+}
+
+// ApplyLPTelemetry enriches a local preland/landing click in ClickHouse with browser JS telemetry.
+func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayload) {
+	token := strings.TrimSpace(payload.Token)
+	if token == "" {
+		return
+	}
+	e.lpTelMu.Lock()
+	pending, ok := e.lpTel[token]
+	if ok {
+		delete(e.lpTel, token)
+	}
+	e.lpTelMu.Unlock()
+	if !ok {
+		return
+	}
+
+	ev := pending.Click
+	summary := evaluateJSTelemetry(&ev, payload)
+	ev.RawRequest = mergeJSTelemetryIntoRawRequest(ev.RawRequest, summary)
+	if !summary.Passed {
+		ev.IsBot = 1
+		ev.Verdict = "bot"
+		ev.VerdictReason = "JS-антибот (преленд): " + strings.Join(summary.Reasons, "; ")
+	}
+
+	// Update click row in ClickHouse asynchronously (wait briefly in case batch insert is flushing)
+	go func(updated models.ClickEvent) {
+		time.Sleep(1500 * time.Millisecond)
+		qCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = e.store.CH.Exec(qCtx, `
+			ALTER TABLE traxio.clicks
+			UPDATE
+				device_model = ?,
+				os_version = ?,
+				browser_version = ?,
+				is_bot = ?,
+				verdict = ?,
+				verdict_reason = ?,
+				raw_request = ?
+			WHERE click_id = ?
+		`,
+			updated.DeviceModel,
+			updated.OSVersion,
+			updated.BrowserVersion,
+			updated.IsBot,
+			updated.Verdict,
+			updated.VerdictReason,
+			updated.RawRequest,
+			updated.ClickID,
+		)
+	}(ev)
 }
 
 // CreateJSChallenge registers a one-time JS verification challenge for a click.
@@ -143,81 +294,8 @@ func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, red
 	}
 
 	ev := pending.Click
-
-	// Enrich device / OS / browser from High-Entropy JS Client Hints
-	if m := strings.TrimSpace(payload.Model); m != "" {
-		ev.DeviceModel = m
-	}
-	if pv := strings.TrimSpace(payload.PlatformVersion); pv != "" {
-		if ev.OS == "Windows" {
-			parts := strings.Split(pv, ".")
-			if len(parts) > 0 {
-				major := 0
-				_, _ = fmt.Sscanf(parts[0], "%d", &major)
-				if major >= 13 {
-					ev.OSVersion = "11"
-				} else if major >= 1 {
-					ev.OSVersion = "10"
-				}
-			}
-		} else if ev.OSVersion == "" {
-			ev.OSVersion = pv
-		}
-	}
-	if bv := strings.TrimSpace(payload.BrowserFullVersion); bv != "" {
-		ev.BrowserVersion = bv
-	}
-
-	// Evaluate JS anti-bot signals
-	risk := 0
-	reasons := make([]string, 0, 4)
-
-	if payload.Webdriver {
-		risk += 80
-		reasons = append(reasons, "navigator.webdriver = true (Headless / Automation)")
-	}
-	if len(payload.AutomationFlags) > 0 {
-		risk += 75
-		reasons = append(reasons, "Следы автоматизации: "+strings.Join(payload.AutomationFlags, ", "))
-	}
-	gpuLow := strings.ToLower(strings.TrimSpace(payload.GPU))
-	if gpuLow != "" && (strings.Contains(gpuLow, "swiftshader") ||
-		strings.Contains(gpuLow, "llvmpipe") ||
-		strings.Contains(gpuLow, "software rasterizer") ||
-		strings.Contains(gpuLow, "mesa offscreen")) {
-		risk += 65
-		reasons = append(reasons, "Серверная/виртуальная GPU: "+payload.GPU)
-	}
-	if ev.DeviceType == "Мобильные" && payload.MaxTouchPoints == 0 {
-		risk += 60
-		reasons = append(reasons, "Спуфинг мобильного UA (maxTouchPoints = 0)")
-	}
-	if payload.ScreenWidth <= 0 || payload.ScreenHeight <= 0 {
-		risk += 55
-		reasons = append(reasons, "Нулевое разрешение экрана (headless)")
-	}
-
-	passed = risk < 60
-	summary := JSTelemetrySummary{
-		Passed:             passed,
-		RiskScore:          risk,
-		Reasons:            reasons,
-		GPU:                strings.TrimSpace(payload.GPU),
-		Screen:             strings.TrimSpace(payload.Screen),
-		DPR:                payload.DPR,
-		MaxTouchPoints:     payload.MaxTouchPoints,
-		CPU:                payload.CPU,
-		MemoryGB:           payload.MemoryGB,
-		Timezone:           strings.TrimSpace(payload.Timezone),
-		Languages:          payload.Languages,
-		Model:              strings.TrimSpace(payload.Model),
-		PlatformVersion:    strings.TrimSpace(payload.PlatformVersion),
-		BrowserFullVersion: strings.TrimSpace(payload.BrowserFullVersion),
-		Architecture:       strings.TrimSpace(payload.Architecture),
-		Webdriver:          payload.Webdriver,
-		Fingerprint:        strings.TrimSpace(payload.Fingerprint),
-		ElapsedMs:          payload.ElapsedMs,
-	}
+	summary := evaluateJSTelemetry(&ev, payload)
+	passed = summary.Passed
 
 	// Attach jsTelemetry into RawRequest JSON without breaking ClickHouse schema
 	ev.RawRequest = mergeJSTelemetryIntoRawRequest(ev.RawRequest, summary)
@@ -226,7 +304,7 @@ func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, red
 	if !passed {
 		ev.IsBot = 1
 		ev.Verdict = "bot"
-		ev.VerdictReason = "JS-антибот: " + strings.Join(reasons, "; ")
+		ev.VerdictReason = "JS-антибот: " + strings.Join(summary.Reasons, "; ")
 		ev.Destination = "JS-блок (бот)"
 		e.emitClick(ev)
 		return false, "", ev.VerdictReason
@@ -254,12 +332,14 @@ func mergeJSTelemetryIntoRawRequest(rawJSON string, summary JSTelemetrySummary) 
 	return string(b)
 }
 
-// RenderJSChallengeHTML generates an ultra-lightweight (~2.5KB) neutral JS verification interstitial.
-// The spinner stays invisible for the first 150ms so fast users see zero flicker; slower connections see a clean spinner.
+// RenderJSChallengeHTML generates an ultra-lightweight (~2.8KB) neutral JS verification interstitial.
+// - Invisible for the first 150ms (no flicker on fast connections)
+// - 50ms high-entropy client-hints race + 2.5s fetch timeout
+// - If affiliate offer redirect takes >1.8s, smoothly reveals a clean "Продолжить →" fallback button
 func RenderJSChallengeHTML(token string) string {
 	safeToken, _ := json.Marshal(token)
 	return fmt.Sprintf(`<!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -267,16 +347,26 @@ func RenderJSChallengeHTML(token string) string {
 <meta name="robots" content="noindex,nofollow">
 <title></title>
 <style>
-:root{color-scheme:dark light}
-html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:center;justify-content:center;background:#fff}
-@media(prefers-color-scheme:dark){html,body{background:#0b0e14}}
-.sp{width:28px;height:28px;border:2.5px solid rgba(148,163,184,.25);border-top-color:#3b82f6;border-radius:50%%;opacity:0;animation:spin .75s linear infinite,show .2s ease .15s forwards}
+:root{color-scheme:dark light;--bg:#fff;--fg:#0f172a;--mut:#64748b;--btn:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0e14;--fg:#f1f5f9;--mut:#94a3b8;--btn:#3b82f6}}
+html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif}
+.box{display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px;text-align:center}
+.sp{width:28px;height:28px;border:2.5px solid rgba(148,163,184,.25);border-top-color:var(--btn);border-radius:50%%;opacity:0;animation:spin .75s linear infinite,show .2s ease .15s forwards}
+.fb{display:none;flex-direction:column;align-items:center;gap:10px;opacity:0;animation:show .25s ease forwards}
+.fb p{margin:0;font-size:13px;color:var(--mut)}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 22px;border-radius:10px;background:var(--btn);color:#fff;text-decoration:none;font-size:14px;font-weight:600}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes show{to{opacity:1}}
 </style>
 </head>
 <body>
-<div class="sp" id="s"></div>
+<div class="box">
+  <div class="sp" id="s"></div>
+  <div class="fb" id="fb">
+    <p>Перенаправление занимает чуть больше времени…</p>
+    <a class="btn" id="lnk" href="#" rel="noreferrer">Продолжить →</a>
+  </div>
+</div>
 <script>
 (async function(){
   var t0=performance.now();
@@ -316,7 +406,7 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
     if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){
       var v=await Promise.race([
         navigator.userAgentData.getHighEntropyValues(['model','platform','platformVersion','fullVersionList','architecture']),
-        new Promise(function(r){setTimeout(function(){r(null)},120)})
+        new Promise(function(r){setTimeout(function(){r(null)},50)})
       ]);
       if(v){
         hi.model=v.model||'';
@@ -357,14 +447,24 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
     elapsedMs:Math.round(performance.now()-t0)
   };
   try{
+    var ac=typeof AbortController!=='undefined'?new AbortController():null;
+    var to=ac?setTimeout(function(){ac.abort()},2500):null;
     var res=await fetch('/t/js-verify',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify(payload),
-      credentials:'omit'
+      credentials:'omit',
+      signal:ac?ac.signal:undefined
     });
+    if(to)clearTimeout(to);
     var data=await res.json();
     if(data&&data.ok&&data.url){
+      var lnk=document.getElementById('lnk');
+      if(lnk)lnk.href=data.url;
+      setTimeout(function(){
+        var fb=document.getElementById('fb');
+        if(fb)fb.style.display='flex';
+      },1800);
       window.location.replace(data.url);
       return;
     }

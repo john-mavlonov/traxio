@@ -78,7 +78,7 @@ func (m *Manager) ExtractZip(landingID string, zipPath string) (string, int64, e
 	return destDir, totalSize, nil
 }
 
-func (m *Manager) ServeLocalLanding(w http.ResponseWriter, landing *models.Landing, click models.ClickEvent, offerURL string) error {
+func (m *Manager) ServeLocalLanding(w http.ResponseWriter, landing *models.Landing, click models.ClickEvent, offerURL string, lpToken string) error {
 	dir := landing.StoragePath
 	if dir == "" {
 		dir = filepath.Join(m.baseDir, landing.ID)
@@ -124,8 +124,21 @@ func (m *Manager) ServeLocalLanding(w http.ResponseWriter, landing *models.Landi
 		html = baseTag + html
 	}
 
-	// Inject lightweight JS client-side fingerprint (#2) + Honeypot link (#6)
-	inject := fmt.Sprintf(`<a href="/hp/%s" style="position:absolute;left:-9999px;opacity:0;pointer-events:none" tabindex="-1" aria-hidden="true">.</a><script>(function(){try{var w=!!navigator.webdriver;var tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';if(w){fetch('/api/fp?subid=%s&wd=1&tz='+encodeURIComponent(tz),{keepalive:true});}}catch(e){}})();</script>`, click.ClickID, click.ClickID)
+	// Automatically inject invisible Honeypot link + full JS telemetry script into ANY uploaded preland/landing ZIP
+	inject := fmt.Sprintf(
+		`<a href="/hp/%s" style="position:absolute;left:-9999px;opacity:0;pointer-events:none" tabindex="-1" aria-hidden="true">.</a>`+
+			`<script>(async function(){try{var t0=performance.now(),tok=%q;if(!tok)return;`+
+			`function gG(){try{var c=document.createElement('canvas'),g=c.getContext('webgl')||c.getContext('experimental-webgl');if(!g)return '';var e=g.getExtension('WEBGL_debug_renderer_info');return e?String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)||''):'';}catch(e){return '';}}`+
+			`function gF(){try{var c=document.createElement('canvas');c.width=200;c.height=36;var x=c.getContext('2d');x.textBaseline='top';x.font='14px Arial';x.fillStyle='#f60';x.fillRect(10,2,60,20);x.fillStyle='#069';x.fillText('TraxioFP-1.0',4,8);var s=c.toDataURL(),h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return(h>>>0).toString(16).padStart(8,'0');}catch(e){return '';}}`+
+			`function gA(){var f=[];try{if(window._phantom||window.callPhantom)f.push('phantom');if(window.__nightmare)f.push('nightmare');if(window.domAutomation||window.domAutomationController)f.push('domAutomation');for(var k in window){if(/^cdc_/.test(k)){f.push('chromedriver');break;}}}catch(e){}return f;}`+
+			`var hi={model:'',platform:'',platformVersion:'',browserFullVersion:'',architecture:''};`+
+			`try{if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){var v=await Promise.race([navigator.userAgentData.getHighEntropyValues(['model','platform','platformVersion','fullVersionList','architecture']),new Promise(function(r){setTimeout(function(){r(null)},60)})]);if(v){hi.model=v.model||'';hi.platform=v.platform||'';hi.platformVersion=v.platformVersion||'';hi.architecture=v.architecture||'';if(Array.isArray(v.fullVersionList)){for(var i=0;i<v.fullVersionList.length;i++){var b=v.fullVersionList[i];if(b&&b.brand&&!/not.?a.?brand/i.test(b.brand)&&b.version){hi.browserFullVersion=b.version;if(/chrome|edge|opera|yandex/i.test(b.brand))break;}}}}}}catch(e){}`+
+			`var tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){}`+
+			`var body=JSON.stringify({token:tok,model:hi.model,platform:hi.platform,platformVersion:hi.platformVersion,browserFullVersion:hi.browserFullVersion,architecture:hi.architecture,gpu:gG(),screen:(screen.width||0)+'x'+(screen.height||0),screenWidth:screen.width||0,screenHeight:screen.height||0,dpr:window.devicePixelRatio||1,maxTouchPoints:navigator.maxTouchPoints||0,cpu:navigator.hardwareConcurrency||0,memoryGb:navigator.deviceMemory||0,timezone:tz,languages:Array.isArray(navigator.languages)?navigator.languages.slice(0,5):[],webdriver:Boolean(navigator.webdriver),automationFlags:gA(),fingerprint:gF(),elapsedMs:Math.round(performance.now()-t0)});`+
+			`fetch('/t/lp-telemetry',{method:'POST',headers:{'Content-Type':'application/json'},body:body,keepalive:true,credentials:'omit'}).catch(function(){});`+
+			`}catch(e){}})();</script>`,
+		click.ClickID, lpToken,
+	)
 	if strings.Contains(strings.ToLower(html), "</body>") {
 		html = strings.Replace(html, "</body>", inject+"</body>", 1)
 	} else {

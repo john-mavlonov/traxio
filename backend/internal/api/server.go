@@ -105,6 +105,7 @@ func (s *Server) setupRoutes() {
 	// Click Engine endpoints (alias / token / PHP client API)
 	r.Get("/t/{alias}", s.handleTrackClick)
 	r.Post("/t/js-verify", s.handleJSVerify)
+	r.Post("/t/lp-telemetry", s.handleLPTelemetry)
 	r.Get("/click/{alias}", s.handleTrackClick)
 	r.Get("/api/click", s.handleClientAPIClick)
 
@@ -289,13 +290,13 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 
 	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	// Passive Accept-CH only (never Critical-CH, which forces Chrome to discard the 1st response and double-request!)
 	w.Header().Set("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List")
-	w.Header().Set("Critical-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List")
-	w.Header().Set("Vary", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version")
 
 	// Execute routing result
 	if res.Landing != nil && (res.SchemaType == "landings_offers" || res.ActionType == "local_whitepage") {
-		if err := s.landings.ServeLocalLanding(w, res.Landing, res.Click, res.RedirectURL); err == nil {
+		lpToken := s.engine.RegisterLPTelemetryToken(res.Click)
+		if err := s.landings.ServeLocalLanding(w, res.Landing, res.Click, res.RedirectURL, lpToken); err == nil {
 			return
 		}
 	}
@@ -341,6 +342,17 @@ func (s *Server) handleJSVerify(w http.ResponseWriter, r *http.Request) {
 		"ok":  true,
 		"url": redirectURL,
 	})
+}
+
+func (s *Server) handleLPTelemetry(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var payload engine.JSTelemetryPayload
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false})
+		return
+	}
+	s.engine.ApplyLPTelemetry(r.Context(), payload)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleClientAPIClick(w http.ResponseWriter, r *http.Request) {
