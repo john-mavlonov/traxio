@@ -94,7 +94,6 @@ func (s *Server) setupRoutes() {
 	// Incoming S2S Postback, LP click, Honeypot (#6), JS Fingerprint (#2), Public Shortener (#28)
 	r.Get("/postback", s.postback.HandleIncoming)
 	r.Post("/postback", s.postback.HandleIncoming)
-	r.Post("/postback", s.postback.HandleIncoming)
 	r.Get("/lp-click", s.handleLPClick)
 	r.Get("/hp/{clickId}", s.handleHoneypot)
 	r.Get("/api/fp", s.handleJSFingerprint)
@@ -155,6 +154,7 @@ func (s *Server) setupRoutes() {
 
 		api.Post("/campaigns/{id}/streams", s.handleCreateStream)
 		api.Put("/streams/{id}", s.handleUpdateStream)
+		api.Get("/streams/{id}/history", s.handleListStreamHistory)
 		api.Delete("/streams/{id}", s.handleDeleteStream)
 		api.Post("/streams/{id}/clone", s.handleCloneStream)
 
@@ -164,11 +164,12 @@ func (s *Server) setupRoutes() {
 		api.Get("/dictionaries/geo", s.handleSearchGeoDictionaries)
 		api.Post("/dictionaries/{key}", s.handleAddCustomDictionaryOption)
 
-		// Landings (including ZIP upload)
+		// Landings (including ZIP upload & safe preview)
 		api.Get("/landings", s.handleListLandings)
 		api.Post("/landings", s.handleCreateLanding)
 		api.Put("/landings/{id}", s.handleUpdateLanding)
 		api.Delete("/landings/{id}", s.handleDeleteLanding)
+		api.Get("/landings/{id}/preview", s.handlePreviewLanding)
 
 		// Offers, Networks, Sources, Domains
 		api.Get("/offers", s.handleListOffers)
@@ -295,6 +296,7 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 
 	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	// Passive Accept-CH only (never Critical-CH, which forces Chrome to discard the 1st response and double-request!)
 	w.Header().Set("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List")
 

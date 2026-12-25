@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Sidebar } from './components/layout/Sidebar'
 import { Topbar, type SystemAlertItem } from './components/layout/Topbar'
 import { MobileBottomNav } from './components/layout/MobileBottomNav'
@@ -6,21 +6,53 @@ import { CommandSearchModal } from './components/CommandSearchModal'
 import { CreateCampaignModal } from './components/CreateEntityModals'
 import { ToastList, type ToastItem, type ToastType } from './components/ui/Toast'
 import { LoginPage } from './pages/LoginPage'
-import { PublicShortenerPage } from './pages/PublicShortenerPage'
 import { DashboardPage } from './pages/DashboardPage'
-import { CampaignsPage } from './pages/CampaignsPage'
-import { CampaignDetailPage } from './pages/CampaignDetailPage'
-import { StreamEditorPage } from './pages/StreamEditorPage'
-import { ReportsPage } from './pages/ReportsPage'
-import { LogsPage } from './pages/LogsPage'
-import {
-  DomainsPage,
-  LandingsPage,
-  NetworksPage,
-  OffersPage,
-  SettingsPage,
-  SourcesPage,
-} from './pages/CatalogPages'
+
+const PublicShortenerPage = lazy(() =>
+  import('./pages/PublicShortenerPage').then((m) => ({ default: m.PublicShortenerPage })),
+)
+const CampaignsPage = lazy(() =>
+  import('./pages/CampaignsPage').then((m) => ({ default: m.CampaignsPage })),
+)
+const CampaignDetailPage = lazy(() =>
+  import('./pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })),
+)
+const StreamEditorPage = lazy(() =>
+  import('./pages/StreamEditorPage').then((m) => ({ default: m.StreamEditorPage })),
+)
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+)
+const LogsPage = lazy(() =>
+  import('./pages/LogsPage').then((m) => ({ default: m.LogsPage })),
+)
+const LandingsPage = lazy(() =>
+  import('./pages/CatalogPages').then((m) => ({ default: m.LandingsPage })),
+)
+const OffersPage = lazy(() =>
+  import('./pages/CatalogPages').then((m) => ({ default: m.OffersPage })),
+)
+const NetworksPage = lazy(() =>
+  import('./pages/CatalogPages').then((m) => ({ default: m.NetworksPage })),
+)
+const SourcesPage = lazy(() =>
+  import('./pages/CatalogPages').then((m) => ({ default: m.SourcesPage })),
+)
+const DomainsPage = lazy(() =>
+  import('./pages/CatalogPages').then((m) => ({ default: m.DomainsPage })),
+)
+const SettingsPage = lazy(() =>
+  import('./pages/CatalogPages').then((m) => ({ default: m.SettingsPage })),
+)
+
+function PageFallback() {
+  return (
+    <div className="space-y-4 animate-pulse">
+      <div className="h-14 rounded-xl bg-[#111622] border border-[#1E2638]" />
+      <div className="h-64 rounded-xl bg-[#111622] border border-[#1E2638]" />
+    </div>
+  )
+}
 import { DEFAULT_DASHBOARD_PREFS, type DashboardPreferences } from './data/dashboardCatalog'
 import { DEFAULT_FILTER_DICTIONARIES } from './data/filterDictionaries'
 import { api, getAuthToken, setAuthToken } from './api/client'
@@ -391,11 +423,19 @@ export function App() {
   }
 
   if (routeMode === 'shortener') {
-    return <PublicShortenerPage is404={false} />
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#070B14]" />}>
+        <PublicShortenerPage is404={false} />
+      </Suspense>
+    )
   }
 
   if (routeMode === 'not_found') {
-    return <PublicShortenerPage is404={true} />
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#070B14]" />}>
+        <PublicShortenerPage is404={true} />
+      </Suspense>
+    )
   }
 
   if (!authenticated) {
@@ -667,6 +707,7 @@ export function App() {
           )}
 
         <main className="flex-1 px-3.5 py-4 sm:p-6 pb-[calc(var(--bottom-nav-h)+16px)] lg:pb-8 max-w-[1600px] w-full mx-auto">
+          <Suspense fallback={<PageFallback />}>
           {activeSection === 'dashboard' && (
             <DashboardPage
               campaigns={campaigns}
@@ -758,6 +799,7 @@ export function App() {
           )}
           {activeSection === 'logs' && <LogsPage dateRange={dateRange} onNotify={showToast} />}
           {activeSection === 'settings' && <SettingsPage onNotify={showToast} />}
+          </Suspense>
         </main>
       </div>
 

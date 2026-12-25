@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, Play, Layers, ArrowUp, ArrowDown, Filter, Plus, Trash2, Settings2 } from 'lucide-react'
+import { Download, Play, Layers, ArrowUp, ArrowDown, Filter, Plus, Trash2, Settings2, Bookmark, BookmarkPlus, X } from 'lucide-react'
 import { CustomSelect, type SelectOption } from '../components/ui/CustomSelect'
 import { HybridCombobox } from '../components/ui/HybridCombobox'
 import { ColumnsSelectorModal, useTableColumns, type ColumnDef } from '../components/ui/ColumnsSelectorModal'
@@ -33,6 +33,20 @@ interface ReportFilterRow {
   op: 'eq' | 'neq' | 'contains' | 'not_contains'
   value: string
 }
+
+interface SavedReportPreset {
+  id: string
+  name: string
+  g1: string
+  g2: string
+  g3: string
+  filters: ReportFilterRow[]
+  selectedCols?: string[]
+  sortCol?: keyof ReportRow
+  sortDir?: 'desc' | 'asc'
+}
+
+const SAVED_REPORTS_KEY = 'saved_reports_v1'
 
 const GROUP_FIELDS = [
   'Кампания',
@@ -199,6 +213,98 @@ export function ReportsPage({
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc')
   const [colsOpen, setColsOpen] = useState(false)
   const [selectedCols, setSelectedCols] = useTableColumns('reports', DEFAULT_REPORT_COLS)
+  const [presets, setPresets] = useState<SavedReportPreset[]>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_REPORTS_KEY)
+      return raw ? JSON.parse(raw) : []
+    } catch {
+      return []
+    }
+  })
+  const [savingPreset, setSavingPreset] = useState(false)
+  const [presetName, setPresetName] = useState('')
+  const [activePresetId, setActivePresetId] = useState<string | null>(null)
+
+  useEffect(() => {
+    api
+      .getPreference<SavedReportPreset[]>(SAVED_REPORTS_KEY)
+      .then((list) => {
+        if (Array.isArray(list)) {
+          setPresets(list)
+          try {
+            localStorage.setItem(SAVED_REPORTS_KEY, JSON.stringify(list))
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  const persistPresets = (next: SavedReportPreset[]) => {
+    setPresets(next)
+    try {
+      localStorage.setItem(SAVED_REPORTS_KEY, JSON.stringify(next))
+    } catch {
+      // ignore
+    }
+    api.savePreference(SAVED_REPORTS_KEY, next).catch(() => {})
+  }
+
+  const handleSavePreset = () => {
+    const clean = presetName.trim()
+    if (!clean) return
+    const nextPreset: SavedReportPreset = {
+      id: `rep-${Date.now()}`,
+      name: clean,
+      g1,
+      g2,
+      g3,
+      filters: filters.map((f) => ({ ...f })),
+      selectedCols,
+      sortCol,
+      sortDir,
+    }
+    persistPresets([nextPreset, ...presets.filter((p) => p.name.toLowerCase() !== clean.toLowerCase())])
+    setActivePresetId(nextPreset.id)
+    setPresetName('')
+    setSavingPreset(false)
+  }
+
+  const handleApplyPreset = (p: SavedReportPreset) => {
+    setActivePresetId(p.id)
+    setG1(p.g1)
+    setG2(p.g2)
+    setG3(p.g3)
+    const nextFilters = (p.filters || []).map((f, idx) => ({ ...f, id: f.id || `pf-${Date.now()}-${idx}` }))
+    setFilters(nextFilters)
+    if (Array.isArray(p.selectedCols) && p.selectedCols.length > 0) setSelectedCols(p.selectedCols)
+    if (p.sortCol) setSortCol(p.sortCol)
+    if (p.sortDir) setSortDir(p.sortDir)
+    setLoading(true)
+    api
+      .queryReport({
+        g1: p.g1,
+        g2: p.g2,
+        g3: p.g3,
+        from: dateRange.from,
+        to: dateRange.to,
+        filters: nextFilters
+          .filter((f) => f.value.trim() !== '' || f.field === 'Бот' || f.field === 'Прокси / VPN')
+          .map(({ field, op, value }) => ({ field, op, value })),
+      })
+      .then((res) => {
+        setRows(Array.isArray(res.rows) ? res.rows : [])
+        setQueryMs(res.queryMs ?? 0)
+      })
+      .catch(() => setRows([]))
+      .finally(() => setLoading(false))
+  }
+
+  const handleDeletePreset = (id: string) => {
+    persistPresets(presets.filter((p) => p.id !== id))
+    if (activePresetId === id) setActivePresetId(null)
+  }
 
   const colMap = new Map(REPORT_COLUMNS.map((c) => [c.id, c]))
 
@@ -363,6 +469,98 @@ export function ReportsPage({
 
   return (
     <div className="space-y-4">
+      {/* Saved Report Presets bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111622] border border-[#1E2638] rounded-xl px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-slate-400 mr-1">
+            <Bookmark className="w-3.5 h-3.5 text-[#60A5FA]" />
+            Сохранённые:
+          </span>
+          {presets.length === 0 ? (
+            <span className="text-[12px] text-slate-500">Нет сохранённых пресетов</span>
+          ) : (
+            presets.map((p) => (
+              <span
+                key={p.id}
+                className={`inline-flex items-center gap-1 rounded-lg border text-[12px] transition-colors ${
+                  activePresetId === p.id
+                    ? 'bg-[#3B82F6]/15 border-[#3B82F6]/50 text-[#93C5FD]'
+                    : 'bg-[#0D121D] border-[#1E2638] text-slate-300 hover:border-[#2C3752]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset(p)}
+                  className="px-2.5 py-1 text-left cursor-pointer hover:text-white"
+                  title={[p.g1, p.g2, p.g3].filter(Boolean).join(' → ')}
+                >
+                  {p.name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeletePreset(p.id)}
+                  title="Удалить пресет"
+                  className="pr-1.5 py-1 text-slate-500 hover:text-[#F43F5E] cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {savingPreset ? (
+            <div className="flex items-center gap-1.5">
+              <input
+                autoFocus
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSavePreset()
+                  if (e.key === 'Escape') {
+                    setSavingPreset(false)
+                    setPresetName('')
+                  }
+                }}
+                placeholder="Название пресета..."
+                className="h-7.5 w-44 px-2.5 rounded-lg bg-[#0D121D] border border-[#3B82F6]/60 text-[12px] text-white placeholder-slate-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleSavePreset}
+                disabled={!presetName.trim()}
+                className="h-7.5 px-2.5 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-40 text-white text-[12px] font-medium cursor-pointer"
+              >
+                ОК
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSavingPreset(false)
+                  setPresetName('')
+                }}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setPresetName([g1, g2, g3].filter(Boolean).join(' + '))
+                setSavingPreset(true)
+              }}
+              className="inline-flex items-center gap-1.5 h-7.5 px-2.5 rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12px] text-[#60A5FA] hover:text-white transition-colors cursor-pointer"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5" />
+              <span>Сохранить отчёт</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 space-y-4">
         {/* Groupings + Actions */}
         <div className="flex flex-wrap items-end justify-between gap-3">

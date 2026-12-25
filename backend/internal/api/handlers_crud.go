@@ -393,6 +393,21 @@ func (s *Server) handleCreateStream(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, st)
 }
 
+func (s *Server) ensureStreamHistoryTable(ctx context.Context) {
+	_, _ = s.store.PG.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS stream_history (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			stream_id UUID NOT NULL,
+			actor TEXT NOT NULL DEFAULT 'admin',
+			summary TEXT NOT NULL DEFAULT '',
+			snapshot_json JSONB NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`)
+	_, _ = s.store.PG.Exec(ctx, `
+		CREATE INDEX IF NOT EXISTS idx_stream_history_stream_id
+		ON stream_history (stream_id, created_at DESC)`)
+}
+
 func (s *Server) handleUpdateStream(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var st models.Stream
@@ -403,6 +418,74 @@ func (s *Server) handleUpdateStream(w http.ResponseWriter, r *http.Request) {
 	lpJSON, _ := json.Marshal(st.Landings)
 	ofJSON, _ := json.Marshal(st.Offers)
 	fltJSON, _ := json.Marshal(st.Filters)
+
+	// Snapshot previous stream state into stream_history before applying update
+	var prev models.Stream
+	var prevLP, prevOF, prevFlt []byte
+	if err := s.store.PG.QueryRow(r.Context(), `
+		SELECT id, campaign_id, position, name, stream_type, active, weight,
+		       schema_type, action_type, COALESCE(redirect_url, ''),
+		       COALESCE(landings_json, '[]'::jsonb), COALESCE(offers_json, '[]'::jsonb),
+		       filter_relation, COALESCE(filters_json, '[]'::jsonb), COALESCE(comment, '')
+		FROM streams WHERE id=$1
+	`, id).Scan(
+		&prev.ID, &prev.CampaignID, &prev.Position, &prev.Name, &prev.Type, &prev.Active, &prev.Weight,
+		&prev.SchemaType, &prev.ActionType, &prev.RedirectURL,
+		&prevLP, &prevOF, &prev.FilterRelation, &prevFlt, &prev.Comment,
+	); err == nil {
+		_ = json.Unmarshal(prevLP, &prev.Landings)
+		_ = json.Unmarshal(prevOF, &prev.Offers)
+		_ = json.Unmarshal(prevFlt, &prev.Filters)
+
+		changes := []string{}
+		if prev.Name != st.Name {
+			changes = append(changes, fmt.Sprintf("Название (%s → %s)", prev.Name, st.Name))
+		}
+		if prev.Type != st.Type {
+			changes = append(changes, fmt.Sprintf("Тип (%s → %s)", prev.Type, st.Type))
+		}
+		if prev.Active != st.Active {
+			if st.Active {
+				changes = append(changes, "Включён")
+			} else {
+				changes = append(changes, "Выключен")
+			}
+		}
+		if prev.Weight != st.Weight {
+			changes = append(changes, fmt.Sprintf("Вес (%d%% → %d%%)", prev.Weight, st.Weight))
+		}
+		if prev.SchemaType != st.SchemaType || prev.ActionType != st.ActionType {
+			changes = append(changes, fmt.Sprintf("Схема/Действие (%s → %s)", prev.ActionType, st.ActionType))
+		}
+		if string(prevFlt) != string(fltJSON) {
+			changes = append(changes, fmt.Sprintf("Фильтры (%d → %d)", len(prev.Filters), len(st.Filters)))
+		}
+		if string(prevOF) != string(ofJSON) {
+			changes = append(changes, fmt.Sprintf("Офферы (%d → %d)", len(prev.Offers), len(st.Offers)))
+		}
+		if string(prevLP) != string(lpJSON) {
+			changes = append(changes, fmt.Sprintf("Лендинги (%d → %d)", len(prev.Landings), len(st.Landings)))
+		}
+		if prev.RedirectURL != st.RedirectURL {
+			changes = append(changes, "URL / HTML")
+		}
+		if len(changes) > 0 {
+			s.ensureStreamHistoryTable(r.Context())
+			snapBytes, _ := json.Marshal(prev)
+			summary := strings.Join(changes, " · ")
+			_, _ = s.store.PG.Exec(r.Context(), `
+				INSERT INTO stream_history (stream_id, actor, summary, snapshot_json)
+				VALUES ($1, 'admin', $2, $3::jsonb)
+			`, id, summary, string(snapBytes))
+			_, _ = s.store.PG.Exec(r.Context(), `
+				DELETE FROM stream_history
+				WHERE stream_id=$1 AND id NOT IN (
+					SELECT id FROM stream_history WHERE stream_id=$1 ORDER BY created_at DESC LIMIT 30
+				)
+			`, id)
+			s.recordAudit(r.Context(), r, "update_stream", st.Name, summary)
+		}
+	}
 
 	_, err := s.store.PG.Exec(r.Context(), `
 		UPDATE streams
@@ -419,6 +502,43 @@ func (s *Server) handleUpdateStream(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.engine.ReloadSnapshot(r.Context())
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleListStreamHistory(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	s.ensureStreamHistoryTable(r.Context())
+	rows, err := s.store.PG.Query(r.Context(), `
+		SELECT id, actor, summary, snapshot_json, created_at
+		FROM stream_history
+		WHERE stream_id=$1
+		ORDER BY created_at DESC
+		LIMIT 25
+	`, id)
+	if err != nil {
+		writeJSON(w, http.StatusOK, []any{})
+		return
+	}
+	defer rows.Close()
+
+	type historyItem struct {
+		ID        string        `json:"id"`
+		Actor     string        `json:"actor"`
+		Summary   string        `json:"summary"`
+		CreatedAt string        `json:"createdAt"`
+		Snapshot  models.Stream `json:"snapshot"`
+	}
+	out := []historyItem{}
+	for rows.Next() {
+		var it historyItem
+		var raw []byte
+		var ts time.Time
+		if err := rows.Scan(&it.ID, &it.Actor, &it.Summary, &raw, &ts); err == nil {
+			_ = json.Unmarshal(raw, &it.Snapshot)
+			it.CreatedAt = ts.UTC().Format("2006-01-02 15:04:05 UTC")
+			out = append(out, it)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleDeleteStream(w http.ResponseWriter, r *http.Request) {
@@ -804,6 +924,22 @@ func (s *Server) handleDeleteLanding(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.store.PG.Exec(r.Context(), `DELETE FROM landings WHERE id=$1`, id)
 	_ = s.engine.ReloadSnapshot(r.Context())
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handlePreviewLanding(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var lp models.Landing
+	err := s.store.PG.QueryRow(r.Context(), `
+		SELECT id, name, landing_type, COALESCE(url, ''), COALESCE(storage_path, '')
+		FROM landings WHERE id=$1
+	`, id).Scan(&lp.ID, &lp.Name, &lp.Type, &lp.URL, &lp.StoragePath)
+	if err != nil {
+		http.Error(w, "Лендинг не найден", http.StatusNotFound)
+		return
+	}
+	if err := s.landings.ServePreview(w, &lp); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+	}
 }
 
 /* ==================== OFFERS, NETWORKS, SOURCES, DOMAINS ==================== */

@@ -165,11 +165,71 @@ func (m *Manager) ServeLocalLanding(w http.ResponseWriter, landing *models.Landi
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(html))
+	return nil
+}
+
+// ServePreview renders a local ZIP landing for Admin UI preview without recording clicks or injecting telemetry.
+func (m *Manager) ServePreview(w http.ResponseWriter, landing *models.Landing) error {
+	dir := landing.StoragePath
+	if dir == "" {
+		dir = filepath.Join(m.baseDir, landing.ID)
+	}
+	indexFile := filepath.Join(dir, "index.html")
+	if _, err := os.Stat(indexFile); err != nil {
+		indexFile = filepath.Join(dir, "index.htm")
+	}
+	raw, err := os.ReadFile(indexFile)
+	if err != nil {
+		return fmt.Errorf("landing index.html not found: %w", err)
+	}
+	html := string(raw)
+	replacer := strings.NewReplacer(
+		"{subid}", "preview-click-id",
+		"{offer}", "javascript:alert('Предпросмотр TRAXIO: кнопка перехода на оффер работает!')",
+		"{country}", "RU",
+		"{city}", "Москва",
+		"{sub_id_1}", "preview_sub1",
+		"{keyword}", "preview_kw",
+	)
+	html = replacer.Replace(html)
+	baseTag := fmt.Sprintf(`<base href="/lp-assets/%s/">`, landing.ID)
+	if strings.Contains(strings.ToLower(html), "<head>") {
+		html = strings.Replace(html, "<head>", "<head>"+baseTag, 1)
+	} else {
+		html = baseTag + html
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(html))
 	return nil
 }
 
 func (m *Manager) AssetHandler() http.Handler {
-	return http.StripPrefix("/lp-assets/", http.FileServer(http.Dir(m.baseDir)))
+	fs := http.StripPrefix("/lp-assets/", http.FileServer(http.Dir(m.baseDir)))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+		rel := strings.TrimPrefix(r.URL.Path, "/lp-assets/")
+		cleanRel := filepath.Clean("/" + rel)
+		lower := strings.ToLower(cleanRel)
+		// Block directory listings and direct downloads of HTML/source/archive files
+		if rel == "" || strings.HasSuffix(r.URL.Path, "/") ||
+			strings.HasSuffix(lower, ".html") || strings.HasSuffix(lower, ".htm") ||
+			strings.HasSuffix(lower, ".zip") || strings.HasSuffix(lower, ".php") ||
+			strings.HasSuffix(lower, ".env") {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		fullPath := filepath.Join(m.baseDir, filepath.FromSlash(strings.TrimPrefix(cleanRel, "/")))
+		if info, err := os.Stat(fullPath); err == nil && info.IsDir() {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		fs.ServeHTTP(w, r)
+	})
 }

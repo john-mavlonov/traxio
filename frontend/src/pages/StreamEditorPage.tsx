@@ -16,7 +16,10 @@ import {
   Sliders,
   ChevronDown,
   Trash2,
+  History,
+  RotateCcw,
 } from 'lucide-react'
+import { DialogShell } from '../components/ui/DialogShell'
 import type {
   Campaign,
   FilterCatalogItem,
@@ -134,7 +137,23 @@ export function StreamEditorPage({
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickLandingId, setPickLandingId] = useState<string>(() => availableLandings[0]?.id ?? '')
   const [pickOfferId, setPickOfferId] = useState<string>(() => availableOffers[0]?.id ?? '')
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyItems, setHistoryItems] = useState<
+    { id: string; actor: string; summary: string; createdAt: string; snapshot: Stream }[]
+  >([])
+  const [restoredNotice, setRestoredNotice] = useState<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+
+  const openHistory = () => {
+    setHistoryOpen(true)
+    setHistoryLoading(true)
+    api
+      .listStreamHistory(stream.id)
+      .then((list) => setHistoryItems(Array.isArray(list) ? list : []))
+      .catch(() => setHistoryItems([]))
+      .finally(() => setHistoryLoading(false))
+  }
 
   const groupedCatalog = useMemo(() => {
     const q = filterSearch.trim().toLowerCase()
@@ -216,6 +235,15 @@ export function StreamEditorPage({
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
+            type="button"
+            onClick={openHistory}
+            title="История изменений потока"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5 text-[#60A5FA]" />
+            <span className="hidden sm:inline">История</span>
+          </button>
+          <button
             onClick={onCancel}
             className="flex-1 sm:flex-none h-9 px-4 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#2C3752] text-[13px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
           >
@@ -229,6 +257,19 @@ export function StreamEditorPage({
           </button>
         </div>
       </div>
+
+      {restoredNotice && (
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/30 text-[12.5px] text-[#34D399]">
+          <span>{restoredNotice}</span>
+          <button
+            type="button"
+            onClick={() => setRestoredNotice(null)}
+            className="text-[#34D399]/70 hover:text-[#34D399] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Main Full-Width Card */}
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-visible">
@@ -1054,6 +1095,65 @@ export function StreamEditorPage({
           </div>
         )}
       </div>
+
+      <DialogShell
+        open={historyOpen}
+        title="История изменений потока"
+        headerIcon={<History className="w-4 h-4 text-[#60A5FA]" />}
+        onClose={() => setHistoryOpen(false)}
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="text-[11.5px] text-slate-500 mb-3">
+          Сохраняется автоматически при каждом изменении (до 30 версий)
+        </div>
+
+        <div className="space-y-2.5">
+          {historyLoading ? (
+            <div className="py-10 text-center text-[13px] text-slate-500">Загрузка истории...</div>
+          ) : historyItems.length === 0 ? (
+            <div className="py-10 text-center text-[13px] text-slate-500">
+              История пока пуста — снимки появятся после следующего сохранения потока
+            </div>
+          ) : (
+            historyItems.map((h) => (
+              <div
+                key={h.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#0D121D] border border-[#1E2638] hover:border-[#2C3752] transition-colors"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                    <span className="font-mono text-slate-400">{h.createdAt}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#161C2C] text-slate-300 font-mono text-[10.5px]">
+                      {h.actor}
+                    </span>
+                  </div>
+                  <div className="text-[12.5px] text-slate-200">{h.summary || 'Изменение параметров потока'}</div>
+                  <div className="text-[11px] text-slate-500">
+                    До изменения: фильтров {h.snapshot.filters?.length ?? 0} · офферов {h.snapshot.offers?.length ?? 0} · лендингов {h.snapshot.landings?.length ?? 0} · вес {h.snapshot.weight}%
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft({
+                      ...structuredClone(h.snapshot),
+                      id: draft.id,
+                    })
+                    setRestoredNotice(
+                      `Загружена версия от ${h.createdAt}. Проверьте настройки и нажмите «Сохранить» для применения.`,
+                    )
+                    setHistoryOpen(false)
+                  }}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#161C2C] hover:bg-[#3B82F6] border border-[#2C3752] hover:border-[#3B82F6] text-[12px] text-slate-200 hover:text-white transition-colors cursor-pointer shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Восстановить</span>
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </DialogShell>
     </div>
   )
 }

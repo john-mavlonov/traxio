@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Plus, Upload, CheckCircle2, AlertTriangle, XCircle, Copy, Shield, Settings2, Check, Trash2, RefreshCw, Lock, Pencil } from 'lucide-react'
+import { Plus, Upload, CheckCircle2, AlertTriangle, XCircle, Copy, Shield, Settings2, Check, Trash2, RefreshCw, Lock, Pencil, Eye, Monitor, Tablet, Smartphone } from 'lucide-react'
+import { DialogShell } from '../components/ui/DialogShell'
 import { QRCodeSVG } from 'qrcode.react'
 import { CustomSelect, type SelectOption } from '../components/ui/CustomSelect'
 import {
@@ -51,7 +52,26 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<any | null>(null)
   const [deleting, setDeleting] = useState<any | null>(null)
+  const [previewItem, setPreviewItem] = useState<any | null>(null)
+  const [previewHtml, setPreviewHtml] = useState<string>('')
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
   const [selectedCols, setSelectedCols] = useTableColumns('traxio_cols_landings_v2', DEFAULT_LANDING_COLS)
+
+  const openPreview = async (l: any) => {
+    setPreviewItem(l)
+    setPreviewHtml('')
+    setPreviewLoading(true)
+    try {
+      const html = await api.previewLandingHtml(l.id)
+      setPreviewHtml(html)
+    } catch (e) {
+      onNotify?.(e instanceof Error ? e.message : 'Ошибка загрузки предпросмотра', 'error')
+      setPreviewItem(null)
+    } finally {
+      setPreviewLoading(false)
+    }
+  }
   const colMap = new Map(LANDING_COLUMNS.map((c) => [c.id, c]))
 
   const load = () => {
@@ -204,6 +224,16 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
                     })}
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        {l.type !== 'Внешний URL' && (
+                          <button
+                            type="button"
+                            onClick={() => openPreview(l)}
+                            title="Предпросмотр преленда"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-[#10B981] hover:bg-[#10B981]/10 cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setEditing(l)}
@@ -255,6 +285,72 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
         onClose={() => setColsOpen(false)}
         onApply={setSelectedCols}
       />
+
+      <DialogShell
+        open={Boolean(previewItem)}
+        title={`Предпросмотр: ${previewItem?.name ?? ''}`}
+        headerIcon={<Eye className="w-4 h-4 text-[#10B981]" />}
+        onClose={() => {
+          setPreviewItem(null)
+          setPreviewHtml('')
+        }}
+        maxWidthClass="max-w-5xl"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#1E2638]">
+          <span className="text-[11.5px] text-slate-400">
+            Безопасный режим · клики не записываются в статистику
+          </span>
+
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0D111A] border border-[#1E2638]">
+            {[
+              { id: 'desktop', label: 'ПК', icon: Monitor },
+              { id: 'tablet', label: 'Планшет', icon: Tablet },
+              { id: 'mobile', label: 'Мобильный', icon: Smartphone },
+            ].map((d) => {
+              const Icon = d.icon
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => setPreviewDevice(d.id as any)}
+                  className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
+                    previewDevice === d.id
+                      ? 'bg-[#3B82F6] text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline leading-none">{d.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="bg-[#090C12] p-3 rounded-xl border border-[#1E2638] flex justify-center overflow-auto" style={{ height: '66vh' }}>
+          {previewLoading ? (
+            <div className="flex items-center justify-center text-slate-400 text-[13px] gap-2">
+              <RefreshCw className="w-4 h-4 animate-spin text-[#3B82F6]" />
+              Загрузка преленда...
+            </div>
+          ) : (
+            <iframe
+              title="Предпросмотр преленда"
+              srcDoc={previewHtml}
+              sandbox="allow-scripts allow-forms allow-modals allow-same-origin"
+              className="bg-white rounded-lg border border-[#2C3752] shadow-2xl transition-all duration-200 h-full"
+              style={{
+                width:
+                  previewDevice === 'mobile'
+                    ? '390px'
+                    : previewDevice === 'tablet'
+                      ? '768px'
+                      : '100%',
+              }}
+            />
+          )}
+        </div>
+      </DialogShell>
     </div>
   )
 }

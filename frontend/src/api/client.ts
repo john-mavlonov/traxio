@@ -234,6 +234,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(stream),
     }),
+  listStreamHistory: (streamId: string) =>
+    request<{ id: string; actor: string; summary: string; createdAt: string; snapshot: Stream }[]>(
+      `/api/streams/${streamId}/history`,
+    ),
   deleteStream: (streamId: string) => request<{ ok: boolean }>(`/api/streams/${streamId}`, { method: 'DELETE' }),
   cloneStream: (streamId: string) => request<{ id: string }>(`/api/streams/${streamId}/clone`, { method: 'POST' }),
 
@@ -279,6 +283,14 @@ export const api = {
       body: payload instanceof FormData ? payload : JSON.stringify(payload),
     }),
   deleteLanding: (id: string) => request<{ ok: boolean }>(`/api/landings/${id}`, { method: 'DELETE' }),
+  previewLandingHtml: async (id: string): Promise<string> => {
+    const token = getAuthToken()
+    const headers: Record<string, string> = {}
+    if (token) headers.Authorization = `Bearer ${token}`
+    const res = await fetch(`/api/landings/${id}/preview`, { headers })
+    if (!res.ok) throw new Error((await res.text()) || 'Не удалось загрузить предпросмотр')
+    return res.text()
+  },
 
   // Offers, Networks, Sources, Domains
   listOffers: (from?: string, to?: string) => {
@@ -400,6 +412,7 @@ export const api = {
   },
 
   // Preferences & Settings
+  getPreference: <T = unknown>(key: string) => request<T>(`/api/preferences/${key}`),
   savePreference: (key: string, value: unknown) =>
     request<{ ok: boolean }>(`/api/preferences/${key}`, {
       method: 'PUT',
