@@ -53,16 +53,20 @@ type Engine struct {
 
 	lpTelMu sync.Mutex
 	lpTel   map[string]PendingLPTelemetry
+
+	verifiedFbMu sync.Mutex
+	verifiedFb   map[string]VerifiedFallbackEntry
 }
 
 func New(store *db.Store, detector *Detector) *Engine {
 	e := &Engine{
-		store:     store,
-		detector:  detector,
-		clickCh:   make(chan models.ClickEvent, 8192),
-		subs:      make(map[chan models.ClickEvent]struct{}),
-		pendingJS: make(map[string]*PendingJSChallenge),
-		lpTel:     make(map[string]PendingLPTelemetry),
+		store:      store,
+		detector:   detector,
+		clickCh:    make(chan models.ClickEvent, 8192),
+		subs:       make(map[chan models.ClickEvent]struct{}),
+		pendingJS:  make(map[string]*PendingJSChallenge),
+		lpTel:      make(map[string]PendingLPTelemetry),
+		verifiedFb: make(map[string]VerifiedFallbackEntry),
 	}
 	e.snap.Store(&Snapshot{
 		ByAlias:  map[string]*models.Campaign{},
@@ -466,7 +470,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 
 	// For JS Challenge redirect, defer ClickHouse emission until /t/js-verify (or 12s no-JS bot timeout)
 	// so every visit is recorded EXACTLY ONCE with enriched JS telemetry.
-	if res.ActionType == "js_challenge" && res.RedirectURL != "" && res.Landing == nil {
+	if IsJSChallengeAction(res.ActionType) && res.RedirectURL != "" && res.Landing == nil {
 		return res
 	}
 

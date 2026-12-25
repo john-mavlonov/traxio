@@ -13,6 +13,29 @@ import (
 	"traxio/internal/models"
 )
 
+func IsJSChallengeAction(actionType string) bool {
+	return actionType == "js_challenge" || strings.HasPrefix(actionType, "js_challenge:")
+}
+
+func ExtractJSFallbackLandingID(actionType string) string {
+	if strings.HasPrefix(actionType, "js_challenge:") {
+		return strings.TrimSpace(strings.TrimPrefix(actionType, "js_challenge:"))
+	}
+	return ""
+}
+
+func appendVerdictReason(base, step string) string {
+	b := strings.TrimSpace(base)
+	s := strings.TrimSpace(step)
+	if b == "" {
+		return s
+	}
+	if s == "" {
+		return b
+	}
+	return b + " → " + s
+}
+
 type JSTelemetryPayload struct {
 	Token              string   `json:"token"`
 	Model              string   `json:"model"`
@@ -58,20 +81,30 @@ type JSTelemetrySummary struct {
 }
 
 type PendingJSChallenge struct {
+	Click             models.ClickEvent
+	RedirectURL       string
+	FallbackLandingID string
+	CreatedAt         time.Time
+	Timer             *time.Timer
+}
+
+type VerifiedFallbackEntry struct {
 	Click       models.ClickEvent
+	LandingID   string
 	RedirectURL string
 	CreatedAt   time.Time
-	Timer       *time.Timer
 }
 
 type PendingLPTelemetry struct {
 	Click     models.ClickEvent
+	OfferLink string // populated for js_preland hidden-offer mode
 	CreatedAt time.Time
 }
 
 // RegisterLPTelemetryToken registers a short-lived one-time token for a local landing/preland visit
-// so the auto-injected JS telemetry script can enrich the ClickHouse row with GPU/screen/timezone/fingerprint.
-func (e *Engine) RegisterLPTelemetryToken(ev models.ClickEvent) string {
+// so the auto-injected JS telemetry / hidden-offer verification script can enrich the ClickHouse row
+// and (in js_preland mode) release the real offer link only after passing JS anti-bot checks.
+func (e *Engine) RegisterLPTelemetryToken(ev models.ClickEvent, offerLink string) string {
 	token := uuid.NewString()
 	e.lpTelMu.Lock()
 	if len(e.lpTel) > 20000 {
@@ -81,7 +114,7 @@ func (e *Engine) RegisterLPTelemetryToken(ev models.ClickEvent) string {
 			}
 		}
 	}
-	e.lpTel[token] = PendingLPTelemetry{Click: ev, CreatedAt: time.Now()}
+	e.lpTel[token] = PendingLPTelemetry{Click: ev, OfferLink: offerLink, CreatedAt: time.Now()}
 	e.lpTelMu.Unlock()
 	return token
 }
@@ -160,11 +193,12 @@ func evaluateJSTelemetry(ev *models.ClickEvent, payload JSTelemetryPayload) JSTe
 	}
 }
 
-// ApplyLPTelemetry enriches a local preland/landing click in ClickHouse with browser JS telemetry.
-func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayload) {
+// ApplyLPTelemetry enriches a local preland/landing click in ClickHouse with browser JS telemetry
+// and returns (passed, offerLink) for js_preland hidden-offer mode.
+func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayload) (passed bool, offerLink string) {
 	token := strings.TrimSpace(payload.Token)
 	if token == "" {
-		return
+		return false, ""
 	}
 	e.lpTelMu.Lock()
 	pending, ok := e.lpTel[token]
@@ -173,7 +207,7 @@ func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayloa
 	}
 	e.lpTelMu.Unlock()
 	if !ok {
-		return
+		return false, ""
 	}
 
 	ev := pending.Click
@@ -182,7 +216,9 @@ func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayloa
 	if !summary.Passed {
 		ev.IsBot = 1
 		ev.Verdict = "bot"
-		ev.VerdictReason = "JS-антибот (преленд): " + strings.Join(summary.Reasons, "; ")
+		ev.VerdictReason = appendVerdictReason(ev.VerdictReason, "JS-антибот (преленд): "+strings.Join(summary.Reasons, "; "))
+	} else {
+		ev.VerdictReason = appendVerdictReason(ev.VerdictReason, fmt.Sprintf("JS-проверка преленда пройдена (%d мс)", summary.ElapsedMs))
 	}
 
 	// Update click row in ClickHouse asynchronously (wait briefly in case batch insert is flushing)
@@ -212,18 +248,24 @@ func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayloa
 			updated.ClickID,
 		)
 	}(ev)
+
+	if !summary.Passed {
+		return false, ""
+	}
+	return true, pending.OfferLink
 }
 
 // CreateJSChallenge registers a one-time JS verification challenge for a click.
 // If the client does not execute JS within 12s (e.g. curl/Python/preview crawler),
-// the click is recorded once as a bot without ever exposing the offer URL.
-func (e *Engine) CreateJSChallenge(ev models.ClickEvent, redirectURL string) string {
+// the click is recorded once as a bot preserving the original routing reason.
+func (e *Engine) CreateJSChallenge(ev models.ClickEvent, redirectURL string, fallbackLandingID string) string {
 	token := uuid.NewString()
 
 	pending := &PendingJSChallenge{
-		Click:       ev,
-		RedirectURL: redirectURL,
-		CreatedAt:   time.Now(),
+		Click:             ev,
+		RedirectURL:       redirectURL,
+		FallbackLandingID: strings.TrimSpace(fallbackLandingID),
+		CreatedAt:         time.Now(),
 	}
 
 	pending.Timer = time.AfterFunc(12*time.Second, func() {
@@ -239,13 +281,12 @@ func (e *Engine) CreateJSChallenge(ev models.ClickEvent, redirectURL string) str
 		click := p.Click
 		click.IsBot = 1
 		click.Verdict = "bot"
-		click.VerdictReason = "JS-проверка не пройдена (клиент не выполнил JavaScript)"
+		click.VerdictReason = appendVerdictReason(click.VerdictReason, "JS-проверка не пройдена (клиент не выполнил JavaScript)")
 		click.Destination = "JS-блок (нет JS)"
 		e.emitClick(click)
 	})
 
 	e.pendingJSMu.Lock()
-	// Cap pending map against flood attacks
 	if len(e.pendingJS) > 20000 {
 		for k, v := range e.pendingJS {
 			if time.Since(v.CreatedAt) > 15*time.Second {
@@ -272,11 +313,11 @@ func (e *Engine) emitClick(ev models.ClickEvent) {
 }
 
 // VerifyJSChallenge evaluates browser telemetry, enriches the click event,
-// records it once into ClickHouse + Live Logs, and returns the redirect URL only if passed.
-func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, redirectURL string, reason string) {
+// records it once into ClickHouse + Live Logs, and returns redirectURL + optional fallbackPrelandURL only if passed.
+func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, redirectURL string, fallbackURL string, reason string) {
 	token := strings.TrimSpace(payload.Token)
 	if token == "" {
-		return false, "", "missing token"
+		return false, "", "", "missing token"
 	}
 
 	e.pendingJSMu.Lock()
@@ -287,7 +328,7 @@ func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, red
 	e.pendingJSMu.Unlock()
 
 	if !exists || pending == nil {
-		return false, "", "challenge expired or already used"
+		return false, "", "", "challenge expired or already used"
 	}
 	if pending.Timer != nil {
 		pending.Timer.Stop()
@@ -297,26 +338,72 @@ func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, red
 	summary := evaluateJSTelemetry(&ev, payload)
 	passed = summary.Passed
 
-	// Attach jsTelemetry into RawRequest JSON without breaking ClickHouse schema
 	ev.RawRequest = mergeJSTelemetryIntoRawRequest(ev.RawRequest, summary)
 	ev.LatencyMs = float32(time.Since(pending.CreatedAt).Microseconds()) / 1000.0
 
 	if !passed {
 		ev.IsBot = 1
 		ev.Verdict = "bot"
-		ev.VerdictReason = "JS-антибот: " + strings.Join(summary.Reasons, "; ")
+		ev.VerdictReason = appendVerdictReason(ev.VerdictReason, "JS-антибот: "+strings.Join(summary.Reasons, "; "))
 		ev.Destination = "JS-блок (бот)"
 		e.emitClick(ev)
-		return false, "", ev.VerdictReason
+		return false, "", "", ev.VerdictReason
 	}
 
+	ev.VerdictReason = appendVerdictReason(ev.VerdictReason, fmt.Sprintf("JS-проверка пройдена (%d мс)", summary.ElapsedMs))
 	if strings.HasPrefix(ev.Destination, "302 → ") {
 		ev.Destination = "JS → " + strings.TrimPrefix(ev.Destination, "302 → ")
 	} else if !strings.HasPrefix(ev.Destination, "JS → ") {
 		ev.Destination = "JS → " + ev.Destination
 	}
+
+	// If a custom fallback preland is configured for slow connections (>1.8s), register verified entry (TTL 60s)
+	if pending.FallbackLandingID != "" {
+		fbToken := uuid.NewString()
+		e.verifiedFbMu.Lock()
+		if len(e.verifiedFb) > 5000 {
+			for k, v := range e.verifiedFb {
+				if time.Since(v.CreatedAt) > 2*time.Minute {
+					delete(e.verifiedFb, k)
+				}
+			}
+		}
+		e.verifiedFb[fbToken] = VerifiedFallbackEntry{
+			Click:       ev,
+			LandingID:   pending.FallbackLandingID,
+			RedirectURL: pending.RedirectURL,
+			CreatedAt:   time.Now(),
+		}
+		e.verifiedFbMu.Unlock()
+		fallbackURL = "/t/js-fallback/" + fbToken
+	}
+
 	e.emitClick(ev)
-	return true, pending.RedirectURL, ""
+	return true, pending.RedirectURL, fallbackURL, ""
+}
+
+// ResolveVerifiedFallback looks up a verified fallback preland entry and its Landing from RAM snapshot.
+func (e *Engine) ResolveVerifiedFallback(fbToken string) (*VerifiedFallbackEntry, *models.Landing) {
+	fbToken = strings.TrimSpace(fbToken)
+	if fbToken == "" {
+		return nil, nil
+	}
+	e.verifiedFbMu.Lock()
+	ent, ok := e.verifiedFb[fbToken]
+	e.verifiedFbMu.Unlock()
+	if !ok || time.Since(ent.CreatedAt) > 2*time.Minute {
+		return nil, nil
+	}
+	snap := e.snap.Load()
+	if snap == nil {
+		return nil, nil
+	}
+	lp, exists := snap.Landings[ent.LandingID]
+	if !exists {
+		return nil, nil
+	}
+	lpCopy := lp
+	return &ent, &lpCopy
 }
 
 func mergeJSTelemetryIntoRawRequest(rawJSON string, summary JSTelemetrySummary) string {
@@ -332,10 +419,12 @@ func mergeJSTelemetryIntoRawRequest(rawJSON string, summary JSTelemetrySummary) 
 	return string(b)
 }
 
-// RenderJSChallengeHTML generates an ultra-lightweight (~2.8KB) neutral JS verification interstitial.
+// RenderJSChallengeHTML generates an ultra-lightweight (~3KB) neutral JS verification interstitial.
 // - Invisible for the first 150ms (no flicker on fast connections)
 // - 50ms high-entropy client-hints race + 2.5s fetch timeout
-// - If affiliate offer redirect takes >1.8s, smoothly reveals a clean "Продолжить →" fallback button
+// - If affiliate offer redirect takes >1.8s:
+//   - If a custom fallback preland is configured -> seamlessly loads it full-screen (0 bytes downloaded on fast connections!)
+//   - Otherwise -> smoothly reveals a clean "Продолжить →" fallback button
 func RenderJSChallengeHTML(token string) string {
 	safeToken, _ := json.Marshal(token)
 	return fmt.Sprintf(`<!doctype html>
@@ -349,24 +438,26 @@ func RenderJSChallengeHTML(token string) string {
 <style>
 :root{color-scheme:dark light;--bg:#fff;--fg:#0f172a;--mut:#64748b;--btn:#2563eb}
 @media(prefers-color-scheme:dark){:root{--bg:#0b0e14;--fg:#f1f5f9;--mut:#94a3b8;--btn:#3b82f6}}
-html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif}
+html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;overflow:hidden}
 .box{display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px;text-align:center}
 .sp{width:28px;height:28px;border:2.5px solid rgba(148,163,184,.25);border-top-color:var(--btn);border-radius:50%%;opacity:0;animation:spin .75s linear infinite,show .2s ease .15s forwards}
 .fb{display:none;flex-direction:column;align-items:center;gap:10px;opacity:0;animation:show .25s ease forwards}
 .fb p{margin:0;font-size:13px;color:var(--mut)}
 .btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 22px;border-radius:10px;background:var(--btn);color:#fff;text-decoration:none;font-size:14px;font-weight:600}
+.fbi{position:fixed;inset:0;width:100%%;height:100%%;border:0;display:none;background:var(--bg)}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes show{to{opacity:1}}
 </style>
 </head>
 <body>
-<div class="box">
+<div class="box" id="box">
   <div class="sp" id="s"></div>
   <div class="fb" id="fb">
     <p>Перенаправление занимает чуть больше времени…</p>
     <a class="btn" id="lnk" href="#" rel="noreferrer">Продолжить →</a>
   </div>
 </div>
+<iframe class="fbi" id="fbi" title=""></iframe>
 <script>
 (async function(){
   var t0=performance.now();
@@ -462,8 +553,15 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
       var lnk=document.getElementById('lnk');
       if(lnk)lnk.href=data.url;
       setTimeout(function(){
-        var fb=document.getElementById('fb');
-        if(fb)fb.style.display='flex';
+        if(data.fallbackUrl){
+          var fbi=document.getElementById('fbi');
+          var box=document.getElementById('box');
+          if(fbi){fbi.src=data.fallbackUrl;fbi.style.display='block';}
+          if(box)box.style.display='none';
+        }else{
+          var fb=document.getElementById('fb');
+          if(fb)fb.style.display='flex';
+        }
       },1800);
       window.location.replace(data.url);
       return;

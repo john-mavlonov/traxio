@@ -64,7 +64,17 @@ export interface Stream {
   active: boolean
   weight: number
   schemaType: StreamSchemaType
-  actionType: 'local_whitepage' | 'redirect_302' | 'meta_redirect' | 'js_challenge' | 'curl' | 'show_404' | 'show_html' | 'nothing'
+  actionType:
+    | 'local_whitepage'
+    | 'redirect_302'
+    | 'meta_redirect'
+    | 'js_challenge'
+    | 'js_preland'
+    | 'curl'
+    | 'show_404'
+    | 'show_html'
+    | 'nothing'
+    | string
   redirectUrl?: string
   landings: StreamLandingItem[]
   offers: StreamOfferItem[]

@@ -105,6 +105,7 @@ func (s *Server) setupRoutes() {
 	// Click Engine endpoints (alias / token / PHP client API)
 	r.Get("/t/{alias}", s.handleTrackClick)
 	r.Post("/t/js-verify", s.handleJSVerify)
+	r.Get("/t/js-fallback/{token}", s.handleJSFallbackPreland)
 	r.Post("/t/lp-telemetry", s.handleLPTelemetry)
 	r.Get("/click/{alias}", s.handleTrackClick)
 	r.Get("/api/click", s.handleClientAPIClick)
@@ -295,15 +296,28 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 
 	// Execute routing result
 	if res.Landing != nil && (res.SchemaType == "landings_offers" || res.ActionType == "local_whitepage") {
-		lpToken := s.engine.RegisterLPTelemetryToken(res.Click)
-		if err := s.landings.ServeLocalLanding(w, res.Landing, res.Click, res.RedirectURL, lpToken); err == nil {
+		hideOffer := res.ActionType == "js_preland"
+		offerLink := ""
+		if res.RedirectURL != "" {
+			offerLink = fmt.Sprintf(
+				"/lp-click?subid=%s&cid=%s&lid=%s&oid=%s&to=%s",
+				url.QueryEscape(res.Click.ClickID),
+				url.QueryEscape(res.Click.CampaignID),
+				url.QueryEscape(res.Landing.ID),
+				url.QueryEscape(res.Click.OfferID),
+				url.QueryEscape(res.RedirectURL),
+			)
+		}
+		lpToken := s.engine.RegisterLPTelemetryToken(res.Click, offerLink)
+		if err := s.landings.ServeLocalLanding(w, res.Landing, res.Click, res.RedirectURL, lpToken, hideOffer, false); err == nil {
 			return
 		}
 	}
 
 	if res.RedirectURL != "" {
-		if res.ActionType == "js_challenge" {
-			token := s.engine.CreateJSChallenge(res.Click, res.RedirectURL)
+		if engine.IsJSChallengeAction(res.ActionType) {
+			fbLandingID := engine.ExtractJSFallbackLandingID(res.ActionType)
+			token := s.engine.CreateJSChallenge(res.Click, res.RedirectURL, fbLandingID)
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			_, _ = w.Write([]byte(engine.RenderJSChallengeHTML(token)))
@@ -333,15 +347,31 @@ func (s *Server) handleJSVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false})
 		return
 	}
-	passed, redirectURL, _ := s.engine.VerifyJSChallenge(payload)
+	passed, redirectURL, fallbackURL, _ := s.engine.VerifyJSChallenge(payload)
 	if !passed || redirectURL == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok":  true,
 		"url": redirectURL,
-	})
+	}
+	if fallbackURL != "" {
+		resp["fallbackUrl"] = fallbackURL
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleJSFallbackPreland(w http.ResponseWriter, r *http.Request) {
+	fbToken := chi.URLParam(r, "token")
+	ent, lp := s.engine.ResolveVerifiedFallback(fbToken)
+	if ent == nil || lp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.landings.ServeLocalLanding(w, lp, ent.Click, ent.RedirectURL, "", false, true); err != nil {
+		http.NotFound(w, r)
+	}
 }
 
 func (s *Server) handleLPTelemetry(w http.ResponseWriter, r *http.Request) {
@@ -351,8 +381,16 @@ func (s *Server) handleLPTelemetry(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false})
 		return
 	}
-	s.engine.ApplyLPTelemetry(r.Context(), payload)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	passed, offerLink := s.engine.ApplyLPTelemetry(r.Context(), payload)
+	if !passed {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false})
+		return
+	}
+	resp := map[string]any{"ok": true}
+	if offerLink != "" {
+		resp["url"] = offerLink
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleClientAPIClick(w http.ResponseWriter, r *http.Request) {

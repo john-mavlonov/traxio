@@ -90,9 +90,25 @@ const ACTION_OPTIONS: SelectOption[] = [
 
 const REDIRECT_MODE_OPTIONS: SelectOption[] = [
   { value: 'redirect_302', label: 'HTTP 302 (мгновенный редирект)' },
-  { value: 'js_challenge', label: 'JS-проверка + редирект (антибот + точный fingerprint, ~100–200 мс)' },
+  { value: 'js_challenge', label: 'JS-проверка + авторедирект (антибот + точный fingerprint, ~100–200 мс)' },
   { value: 'meta_redirect', label: 'Meta-редирект (очистка Referer)' },
 ]
+
+const PRELAND_PROTECTION_OPTIONS: SelectOption[] = [
+  { value: 'redirect_302', label: 'Обычный преленд (ссылка {offer} сразу + фоновая JS-телеметрия)' },
+  { value: 'js_preland', label: 'Скрывать оффер до JS-проверки (антибот в фоне, выдача ссылки после проверки)' },
+]
+
+function isJSChallengeMode(actionType?: string): boolean {
+  return actionType === 'js_challenge' || Boolean(actionType?.startsWith('js_challenge:'))
+}
+
+function getJSFallbackLandingId(actionType?: string): string {
+  if (actionType?.startsWith('js_challenge:')) {
+    return actionType.slice('js_challenge:'.length)
+  }
+  return ''
+}
 
 const UNIQUENESS_OPTIONS: SelectOption[] = [
   { value: 'campaign', label: 'По кампании (24 часа)' },
@@ -601,25 +617,67 @@ export function StreamEditorPage({
                 </div>
 
                 {/* Redirect method selector when going directly to offers (no local landing) */}
-                {draft.landings.length === 0 && (
+                {draft.landings.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-[#0D121D] border border-[#1E2638] space-y-3 max-w-2xl">
+                    <div className="space-y-1.5">
+                      <label className="text-[12.5px] font-medium text-slate-300">Способ редиректа на оффер</label>
+                      <CustomSelect
+                        value={
+                          isJSChallengeMode(draft.actionType)
+                            ? 'js_challenge'
+                            : REDIRECT_MODE_OPTIONS.some((o) => o.value === draft.actionType)
+                              ? draft.actionType
+                              : 'redirect_302'
+                        }
+                        options={REDIRECT_MODE_OPTIONS}
+                        onChange={(val) =>
+                          setDraft({ ...draft, actionType: val as Stream['actionType'] })
+                        }
+                      />
+                    </div>
+                    {isJSChallengeMode(draft.actionType) && (
+                      <>
+                        <div className="space-y-1.5">
+                          <label className="text-[12px] font-medium text-slate-400">
+                            Фоллбек-преленд (показывается, если загрузка оффера дольше 1.8 сек)
+                          </label>
+                          <CustomSelect
+                            value={getJSFallbackLandingId(draft.actionType)}
+                            options={[
+                              { value: '', label: '— Стандартная кнопка «Продолжить →» —' },
+                              ...availableLandings.map((l) => ({ value: l.id, label: l.name })),
+                            ]}
+                            onChange={(lpId) =>
+                              setDraft({
+                                ...draft,
+                                actionType: lpId ? `js_challenge:${lpId}` : 'js_challenge',
+                              })
+                            }
+                          />
+                        </div>
+                        <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
+                          На быстром интернете пользователь мгновенно улетает на оффер (~100–200 мс, преленд не грузится).
+                          Если переход затягивается &gt; 1.8 сек — показывается выбранный преленд с проверенной ссылкой.
+                          Боты без JS и Headless-браузеры никогда не получают ссылку оффера.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                ) : (
                   <div className="p-4 rounded-xl bg-[#0D121D] border border-[#1E2638] space-y-2 max-w-2xl">
-                    <label className="text-[12.5px] font-medium text-slate-300">Способ редиректа на оффер</label>
+                    <label className="text-[12.5px] font-medium text-slate-300">Защита оффера на преленде</label>
                     <CustomSelect
-                      value={
-                        REDIRECT_MODE_OPTIONS.some((o) => o.value === draft.actionType)
-                          ? draft.actionType
-                          : 'redirect_302'
-                      }
-                      options={REDIRECT_MODE_OPTIONS}
+                      value={draft.actionType === 'js_preland' ? 'js_preland' : 'redirect_302'}
+                      options={PRELAND_PROTECTION_OPTIONS}
                       onChange={(val) =>
                         setDraft({ ...draft, actionType: val as Stream['actionType'] })
                       }
                     />
-                    {draft.actionType === 'js_challenge' && (
+                    {draft.actionType === 'js_preland' && (
                       <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
-                        Браузер выполнит лёгкий JS-скрипт (2.5 КБ): соберёт GPU, точную модель, экран, часовой пояс,
-                        Canvas-отпечаток и отсечёт ботов без JS, Headless Chrome / Playwright и спуферов. Ссылка оффера
-                        скрыта до прохождения проверки.
+                        Преленд открывается мгновенно (0 мс), а ссылка на оффер полностью скрыта из HTML (`href=&quot;#&quot;`).
+                        JS в фоне собирает GPU/модель/экран/часовой пояс/Canvas и подставляет реальную ссылку на кнопки
+                        `{'{offer}'}` только живым пользователям.
                       </p>
                     )}
                   </div>
@@ -646,24 +704,48 @@ export function StreamEditorPage({
                   </p>
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-[12.5px] font-medium text-slate-300">Способ редиректа</label>
-                  <CustomSelect
-                    value={
-                      REDIRECT_MODE_OPTIONS.some((o) => o.value === draft.actionType)
-                        ? draft.actionType
-                        : 'redirect_302'
-                    }
-                    options={REDIRECT_MODE_OPTIONS}
-                    onChange={(val) =>
-                      setDraft({ ...draft, actionType: val as Stream['actionType'] })
-                    }
-                  />
-                  {draft.actionType === 'js_challenge' && (
-                    <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
-                      Лёгкая JS-прокладка (спиннер появится только если соединение медленнее 150 мс): отсекает
-                      ботов без JS и headless-браузеры, собирает точные данные устройства и чистит Referer.
-                    </p>
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="text-[12.5px] font-medium text-slate-300">Способ редиректа</label>
+                    <CustomSelect
+                      value={
+                        isJSChallengeMode(draft.actionType)
+                          ? 'js_challenge'
+                          : REDIRECT_MODE_OPTIONS.some((o) => o.value === draft.actionType)
+                            ? draft.actionType
+                            : 'redirect_302'
+                      }
+                      options={REDIRECT_MODE_OPTIONS}
+                      onChange={(val) =>
+                        setDraft({ ...draft, actionType: val as Stream['actionType'] })
+                      }
+                    />
+                  </div>
+                  {isJSChallengeMode(draft.actionType) && (
+                    <>
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-medium text-slate-400">
+                          Фоллбек-преленд (если загрузка дольше 1.8 сек)
+                        </label>
+                        <CustomSelect
+                          value={getJSFallbackLandingId(draft.actionType)}
+                          options={[
+                            { value: '', label: '— Стандартная кнопка «Продолжить →» —' },
+                            ...availableLandings.map((l) => ({ value: l.id, label: l.name })),
+                          ]}
+                          onChange={(lpId) =>
+                            setDraft({
+                              ...draft,
+                              actionType: lpId ? `js_challenge:${lpId}` : 'js_challenge',
+                            })
+                          }
+                        />
+                      </div>
+                      <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
+                        Быстрый авторедирект (~100–200 мс) + автоматический показ выбранного преленда при задержке &gt; 1.8 сек.
+                        Отсекает ботов без JS и headless-браузеры, собирает точные данные устройства и чистит Referer.
+                      </p>
+                    </>
                   )}
                 </div>
               </div>
