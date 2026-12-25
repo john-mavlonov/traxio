@@ -47,14 +47,18 @@ type Engine struct {
 
 	subMu sync.RWMutex
 	subs  map[chan models.ClickEvent]struct{}
+
+	pendingJSMu sync.Mutex
+	pendingJS   map[string]*PendingJSChallenge
 }
 
 func New(store *db.Store, detector *Detector) *Engine {
 	e := &Engine{
-		store:    store,
-		detector: detector,
-		clickCh:  make(chan models.ClickEvent, 8192),
-		subs:     make(map[chan models.ClickEvent]struct{}),
+		store:     store,
+		detector:  detector,
+		clickCh:   make(chan models.ClickEvent, 8192),
+		subs:      make(map[chan models.ClickEvent]struct{}),
+		pendingJS: make(map[string]*PendingJSChallenge),
 	}
 	e.snap.Store(&Snapshot{
 		ByAlias:  map[string]*models.Campaign{},
@@ -456,13 +460,14 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 	ev.LatencyMs = float32(time.Since(start).Microseconds()) / 1000.0
 	res.Click = ev
 
-	// Async record to ClickHouse + Live Logs
-	select {
-	case e.clickCh <- ev:
-	default:
-		log.Printf("click buffer full, dropping click %s", ev.ClickID)
+	// For JS Challenge redirect, defer ClickHouse emission until /t/js-verify (or 12s no-JS bot timeout)
+	// so every visit is recorded EXACTLY ONCE with enriched JS telemetry.
+	if res.ActionType == "js_challenge" && res.RedirectURL != "" && res.Landing == nil {
+		return res
 	}
-	e.publishLog(ev)
+
+	// Async record to ClickHouse + Live Logs
+	e.emitClick(ev)
 
 	return res
 }

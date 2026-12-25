@@ -33,6 +33,27 @@ interface ClickDetailsModalProps {
   onClose: () => void
 }
 
+interface JSTelemetryData {
+  passed?: boolean
+  riskScore?: number
+  reasons?: string[]
+  gpu?: string
+  screen?: string
+  dpr?: number
+  maxTouchPoints?: number
+  cpu?: number
+  memoryGb?: number
+  timezone?: string
+  languages?: string[]
+  model?: string
+  platformVersion?: string
+  browserFullVersion?: string
+  architecture?: string
+  webdriver?: boolean
+  fingerprint?: string
+  elapsedMs?: number
+}
+
 interface ParsedRawRequest {
   method?: string
   host?: string
@@ -42,6 +63,7 @@ interface ParsedRawRequest {
   remoteAddr?: string
   query?: Record<string, string>
   headers?: Record<string, string>
+  jsTelemetry?: JSTelemetryData
 }
 
 const fmt = (v?: string | null) => (!v || v === '__unknown__' ? 'Неизвестный' : v)
@@ -387,6 +409,68 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                   ))}
                 </div>
               </div>
+
+              {/* JS Telemetry & Anti-Bot Card (when click passed through JS Challenge) */}
+              {rawParsed?.jsTelemetry && (
+                <div className="bg-[#0D121D] border border-[#2C3752] rounded-xl p-4 space-y-2.5 text-[12.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#1E2638]">
+                    <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[#38BDF8]">
+                      <Code2 className="w-3.5 h-3.5" />
+                      JS-телеметрия (браузер)
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                        rawParsed.jsTelemetry.passed
+                          ? 'bg-[#10B981]/15 text-[#34D399]'
+                          : 'bg-[#F43F5E]/15 text-[#FDA4AF]'
+                      }`}
+                    >
+                      {rawParsed.jsTelemetry.passed
+                        ? `Пройдена (${rawParsed.jsTelemetry.elapsedMs ?? 0} мс)`
+                        : `Заблокирован · Риск ${rawParsed.jsTelemetry.riskScore ?? 0}`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
+                    {(
+                      [
+                        ['Видеокарта (GPU)', rawParsed.jsTelemetry.gpu || '—'],
+                        [
+                          'Экран / DPR',
+                          rawParsed.jsTelemetry.screen
+                            ? `${rawParsed.jsTelemetry.screen}${rawParsed.jsTelemetry.dpr ? ` · DPR ${rawParsed.jsTelemetry.dpr}` : ''}`
+                            : '—',
+                        ],
+                        ['Часовой пояс браузера', rawParsed.jsTelemetry.timezone || '—'],
+                        [
+                          'CPU / RAM',
+                          rawParsed.jsTelemetry.cpu || rawParsed.jsTelemetry.memoryGb
+                            ? `${rawParsed.jsTelemetry.cpu || '?'} ядер · ${rawParsed.jsTelemetry.memoryGb || '?'} ГБ`
+                            : '—',
+                        ],
+                        ['Тач-точки (maxTouchPoints)', String(rawParsed.jsTelemetry.maxTouchPoints ?? 0)],
+                        ['WebDriver (автоматизация)', rawParsed.jsTelemetry.webdriver ? 'Да (бот)' : 'Нет'],
+                        ['Canvas Fingerprint', rawParsed.jsTelemetry.fingerprint || '—'],
+                        [
+                          'Языки системы',
+                          rawParsed.jsTelemetry.languages?.length
+                            ? rawParsed.jsTelemetry.languages.join(', ')
+                            : '—',
+                        ],
+                      ] as [string, string][]
+                    ).map(([k, v]) => (
+                      <div key={k} className="flex items-center justify-between gap-3">
+                        <span className="text-slate-500 shrink-0">{k}</span>
+                        <span className="text-slate-200 font-mono text-[12px] text-right break-all">{v}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {rawParsed.jsTelemetry.reasons && rawParsed.jsTelemetry.reasons.length > 0 && (
+                    <div className="pt-2 border-t border-[#1E2638] text-[12px] text-[#FDA4AF]">
+                      Сработавшие антибот-сигналы: {rawParsed.jsTelemetry.reasons.join(' · ')}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Full User-Agent + 1-click BotDB Actions */}
               <div className="space-y-1.5">

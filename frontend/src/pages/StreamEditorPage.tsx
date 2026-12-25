@@ -88,6 +88,12 @@ const ACTION_OPTIONS: SelectOption[] = [
   { value: 'nothing', label: 'Ничего не делать (пустая страница)' },
 ]
 
+const REDIRECT_MODE_OPTIONS: SelectOption[] = [
+  { value: 'redirect_302', label: 'HTTP 302 (мгновенный редирект)' },
+  { value: 'js_challenge', label: 'JS-проверка + редирект (антибот + точный fingerprint, ~100–200 мс)' },
+  { value: 'meta_redirect', label: 'Meta-редирект (очистка Referer)' },
+]
+
 const UNIQUENESS_OPTIONS: SelectOption[] = [
   { value: 'campaign', label: 'По кампании (24 часа)' },
   { value: 'stream', label: 'По потоку (24 часа)' },
@@ -593,25 +599,73 @@ export function StreamEditorPage({
                     </div>
                   )}
                 </div>
+
+                {/* Redirect method selector when going directly to offers (no local landing) */}
+                {draft.landings.length === 0 && (
+                  <div className="p-4 rounded-xl bg-[#0D121D] border border-[#1E2638] space-y-2 max-w-2xl">
+                    <label className="text-[12.5px] font-medium text-slate-300">Способ редиректа на оффер</label>
+                    <CustomSelect
+                      value={
+                        REDIRECT_MODE_OPTIONS.some((o) => o.value === draft.actionType)
+                          ? draft.actionType
+                          : 'redirect_302'
+                      }
+                      options={REDIRECT_MODE_OPTIONS}
+                      onChange={(val) =>
+                        setDraft({ ...draft, actionType: val as Stream['actionType'] })
+                      }
+                    />
+                    {draft.actionType === 'js_challenge' && (
+                      <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
+                        Браузер выполнит лёгкий JS-скрипт (2.5 КБ): соберёт GPU, точную модель, экран, часовой пояс,
+                        Canvas-отпечаток и отсечёт ботов без JS, Headless Chrome / Playwright и спуферов. Ссылка оффера
+                        скрыта до прохождения проверки.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
             {draft.schemaType === 'redirect' && (
-              <div className="max-w-2xl space-y-3">
-                <label className="text-[12.5px] font-medium text-slate-300">URL назначения</label>
-                <input
-                  value={draft.redirectUrl ?? ''}
-                  onChange={(e) => setDraft({ ...draft, redirectUrl: e.target.value })}
-                  spellCheck={false}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  placeholder="https://offer-link.com/?subid={subid}&country={country}"
-                  className="w-full h-10 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[13px] text-white focus:outline-none"
-                />
-                <p className="text-[11.5px] text-slate-500">
-                  Доступные макросы: {'{subid}'}, {'{country}'}, {'{sub_id_1}'}, {'{keyword}'}, {'{campaign_id}'}
-                </p>
+              <div className="max-w-2xl space-y-4">
+                <div className="space-y-2">
+                  <label className="text-[12.5px] font-medium text-slate-300">URL назначения</label>
+                  <input
+                    value={draft.redirectUrl ?? ''}
+                    onChange={(e) => setDraft({ ...draft, redirectUrl: e.target.value })}
+                    spellCheck={false}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    placeholder="https://offer-link.com/?subid={subid}&country={country}"
+                    className="w-full h-10 px-3 rounded-lg bg-[#0D121D] border border-[#1E2638] focus:border-[#3B82F6] font-mono text-[13px] text-white focus:outline-none"
+                  />
+                  <p className="text-[11.5px] text-slate-500">
+                    Доступные макросы: {'{subid}'}, {'{country}'}, {'{sub_id_1}'}, {'{keyword}'}, {'{campaign_id}'}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[12.5px] font-medium text-slate-300">Способ редиректа</label>
+                  <CustomSelect
+                    value={
+                      REDIRECT_MODE_OPTIONS.some((o) => o.value === draft.actionType)
+                        ? draft.actionType
+                        : 'redirect_302'
+                    }
+                    options={REDIRECT_MODE_OPTIONS}
+                    onChange={(val) =>
+                      setDraft({ ...draft, actionType: val as Stream['actionType'] })
+                    }
+                  />
+                  {draft.actionType === 'js_challenge' && (
+                    <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
+                      Лёгкая JS-прокладка (спиннер появится только если соединение медленнее 150 мс): отсекает
+                      ботов без JS и headless-браузеры, собирает точные данные устройства и чистит Referer.
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 

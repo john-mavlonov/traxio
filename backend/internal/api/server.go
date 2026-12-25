@@ -104,6 +104,7 @@ func (s *Server) setupRoutes() {
 
 	// Click Engine endpoints (alias / token / PHP client API)
 	r.Get("/t/{alias}", s.handleTrackClick)
+	r.Post("/t/js-verify", s.handleJSVerify)
 	r.Get("/click/{alias}", s.handleTrackClick)
 	r.Get("/api/click", s.handleClientAPIClick)
 
@@ -300,6 +301,13 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if res.RedirectURL != "" {
+		if res.ActionType == "js_challenge" {
+			token := s.engine.CreateJSChallenge(res.Click, res.RedirectURL)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			_, _ = w.Write([]byte(engine.RenderJSChallengeHTML(token)))
+			return
+		}
 		if res.ActionType == "meta_redirect" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprintf(w, `<!doctype html><html><head><meta http-equiv="refresh" content="0;url=%s"></head><body></body></html>`, res.RedirectURL)
@@ -315,6 +323,24 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+func (s *Server) handleJSVerify(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	var payload engine.JSTelemetryPayload
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false})
+		return
+	}
+	passed, redirectURL, _ := s.engine.VerifyJSChallenge(payload)
+	if !passed || redirectURL == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":  true,
+		"url": redirectURL,
+	})
 }
 
 func (s *Server) handleClientAPIClick(w http.ResponseWriter, r *http.Request) {
