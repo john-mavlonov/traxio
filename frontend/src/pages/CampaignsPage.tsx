@@ -12,7 +12,7 @@ import { DialogShell } from '../components/ui/DialogShell'
 import { buildTrackingUrl } from '../utils/url'
 import { KEITARO_STAT_COLUMNS, getKeitaroStatNumeric, renderKeitaroStatCell } from '../utils/keitaroColumns'
 import { api } from '../api/client'
-import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { TruncatedCell, TableHeaderLabel } from '../components/ui/TruncatedCell'
 import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 
 interface CampaignsPageProps {
@@ -257,7 +257,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                           col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : ''
                         }`}
                       >
-                        <span className="truncate">{col.label}</span>
+                        <TableHeaderLabel label={col.label} />
                         {isSorted &&
                           (sortDir === 'desc' ? (
                             <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />

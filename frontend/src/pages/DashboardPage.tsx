@@ -24,7 +24,7 @@ import { DateRangePicker, type DateRange } from '../components/ui/DateRangePicke
 import { DashboardPreferencesModal } from '../components/DashboardPreferencesModal'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
 import { CopyableText } from '../components/ui/CopyableText'
-import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { TruncatedCell, TableHeaderLabel } from '../components/ui/TruncatedCell'
 import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 import {
   BrowserIcon,
@@ -311,6 +311,44 @@ export function DashboardPage({
   const [data, setData] = useState<LiveDashboardData>(EMPTY_DASHBOARD)
   const [loading, setLoading] = useState(false)
   const [topSorts, setTopSorts] = useState<Record<string, { key: string; dir: 'desc' | 'asc' }>>({})
+  const topColWidths = useColumnWidths('traxio_colw_top_blocks', {})
+  const SHORT_TOP_LABELS: Record<string, string> = {
+    clicks: 'Клики',
+    visitors: 'Посет.',
+    unique_clicks_campaign: 'Уники',
+    unique_clicks_flow: 'Ун. пот.',
+    unique_clicks_global: 'Ун. глоб.',
+    unique_pct_campaign: 'Ун. %',
+    unique_pct_flow: 'Ун. п. %',
+    unique_pct_global: 'Ун. г. %',
+    bots: 'Боты',
+    bot_pct: 'Боты %',
+    proxies: 'Прокси',
+    empty_referrers: 'Пуст. реф.',
+    conversions: 'Конв.',
+    registrations: 'Реги',
+    leads: 'Лиды',
+    sales: 'Прод.',
+    deposits: 'Деп.',
+    rejected: 'Откл.',
+    trash: 'Трэш',
+    approve_pct: 'Аппрув %',
+    lp_views: 'LP просм.',
+    lp_clicks: 'LP клики',
+    lp_ctr: 'LP CTR',
+    cost: 'Расход',
+    revenue_confirmed: 'Доход',
+    revenue_all: 'Дох. все',
+    revenue_hold: 'Холд',
+    profit_confirmed: 'Профит',
+    profit_all: 'Проф. все',
+    roi_confirmed: 'ROI',
+    roi_all: 'ROI все',
+    ecpm_confirmed: 'eCPM',
+    ecpm_all: 'eCPM все',
+    epc_confirmed: 'EPC',
+    uepc_confirmed: 'uEPC',
+  }
   const recentColWidths = useColumnWidths('traxio_colw_recent_clicks', {
     event_id: 130,
     campaign: 150,
@@ -732,43 +770,66 @@ export function DashboardPage({
                       const bv = parseMetricNum(computeMetricValue(activeSort.key, b).text)
                       return activeSort.dir === 'asc' ? av - bv : bv - av
                     })
+                    const nameColId = `${entityKey}:__name__`
+                    const defaultNameW =
+                      entityKey === 'countries' || entityKey === 'devices' || entityKey === 'connections'
+                        ? 95
+                        : 145
+                    const nameW = topColWidths.getWidth(nameColId, defaultNameW) ?? defaultNameW
                     return (
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#1E2638] text-[11px] font-medium text-slate-400 uppercase">
                         <th
                           onClick={() => toggleTopSort(entityKey, '__name__')}
-                          className="py-2.5 px-4 whitespace-nowrap cursor-pointer select-none hover:text-white transition-colors"
+                          style={{ width: `${nameW}px`, maxWidth: `${nameW}px` }}
+                          className="relative py-2.5 px-4 whitespace-nowrap cursor-pointer select-none hover:text-white transition-colors"
                         >
-                          <span className="inline-flex items-center gap-1">
-                            <span>{title}</span>
+                          <span className="inline-flex items-center gap-1 max-w-full">
+                            <TableHeaderLabel label={title} />
                             {activeSort.key === '__name__' &&
                               (activeSort.dir === 'desc' ? (
-                                <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                                <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />
                               ) : (
-                                <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                                <ArrowUp className="w-3 h-3 text-[#60A5FA] shrink-0" />
                               ))}
                           </span>
+                          <ColumnResizeHandle
+                            colId={nameColId}
+                            currentWidth={nameW}
+                            onResize={topColWidths.setWidth}
+                            onReset={topColWidths.resetWidth}
+                          />
                         </th>
                         {preferences.topColumns.map((colKey) => {
                           const isSorted = activeSort.key === colKey
+                          const fullLabel = metricLabelMap.get(colKey)?.label || colKey
+                          const shortLabel = SHORT_TOP_LABELS[colKey] || fullLabel
+                          const mw = topColWidths.getWidth(colKey)
                           return (
                             <th
                               key={colKey}
                               onClick={() => toggleTopSort(entityKey, colKey)}
-                              className={`py-2.5 px-3 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
+                              style={mw ? { width: `${mw}px`, maxWidth: `${mw}px` } : undefined}
+                              className={`relative py-2.5 px-2.5 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
                                 isSorted ? 'text-white' : 'hover:text-slate-200'
                               }`}
                             >
-                              <span className="inline-flex items-center justify-end gap-1">
-                                <span>{metricLabelMap.get(colKey)?.label || colKey}</span>
+                              <span className="inline-flex items-center justify-end gap-1 max-w-full">
+                                <TableHeaderLabel label={shortLabel} fullLabel={fullLabel} />
                                 {isSorted &&
                                   (activeSort.dir === 'desc' ? (
-                                    <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                                    <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />
                                   ) : (
-                                    <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                                    <ArrowUp className="w-3 h-3 text-[#60A5FA] shrink-0" />
                                   ))}
                               </span>
+                              <ColumnResizeHandle
+                                colId={colKey}
+                                currentWidth={mw}
+                                onResize={topColWidths.setWidth}
+                                onReset={topColWidths.resetWidth}
+                              />
                             </th>
                           )
                         })}
@@ -807,7 +868,7 @@ export function DashboardPage({
                                 ) : entityKey === 'connections' ? (
                                   <ConnectionIcon value={row.name} />
                                 ) : (
-                                  <TruncatedCell text={displayName} maxWidthClass="max-w-[175px] sm:max-w-[210px]" />
+                                  <TruncatedCell text={displayName} maxWidth={Math.max(64, nameW - 24)} />
                                 )}
                               </td>
                               {preferences.topColumns.map((colKey) => {
@@ -875,7 +936,7 @@ export function DashboardPage({
                         style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
                         className="relative py-2.5 px-3.5 whitespace-nowrap select-none"
                       >
-                        <span className="block truncate">{recentColLabelMap.get(col) ?? col}</span>
+                        <TableHeaderLabel label={recentColLabelMap.get(col) ?? col} />
                         <ColumnResizeHandle
                           colId={col}
                           currentWidth={w}

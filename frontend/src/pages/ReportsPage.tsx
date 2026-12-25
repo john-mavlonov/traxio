@@ -7,7 +7,7 @@ import type { DateRange } from '../components/ui/DateRangePicker'
 import type { Campaign } from '../types/traxio'
 import { api } from '../api/client'
 import { formatLanguageName } from '../utils/languageNames'
-import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { TruncatedCell, TableHeaderLabel } from '../components/ui/TruncatedCell'
 import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 
 interface ReportRow {
@@ -810,23 +810,31 @@ export function ReportsPage({
                   const col = colMap.get(colId)
                   if (!col) return null
                   const isSorted = sortCol === colId
+                  const cw = reportColWidths.getWidth(colId)
                   return (
                     <th
                       key={colId}
                       onClick={() => toggleSort(colId as keyof ReportRow)}
-                      className={`py-3 px-3 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
+                      style={cw ? { width: `${cw}px`, maxWidth: `${cw}px` } : undefined}
+                      className={`relative py-3 px-3 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
                         isSorted ? 'text-white' : 'hover:text-slate-200'
                       }`}
                     >
-                      <span className="inline-flex items-center justify-end gap-1">
-                        <span>{col.label}</span>
+                      <span className="inline-flex items-center justify-end gap-1 max-w-full">
+                        <TableHeaderLabel label={col.label} />
                         {isSorted &&
                           (sortDir === 'desc' ? (
-                            <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                            <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />
                           ) : (
-                            <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                            <ArrowUp className="w-3 h-3 text-[#60A5FA] shrink-0" />
                           ))}
                       </span>
+                      <ColumnResizeHandle
+                        colId={colId}
+                        currentWidth={cw}
+                        onResize={reportColWidths.setWidth}
+                        onReset={reportColWidths.resetWidth}
+                      />
                     </th>
                   )
                 })}

@@ -22,7 +22,7 @@ import { UpdatesPanel } from '../components/UpdatesPanel'
 import { BotDBPanel } from '../components/BotDBPanel'
 import { useHashTab } from '../hooks/useHashTab'
 import { setSystemTimeZone, type DateRange } from '../components/ui/DateRangePicker'
-import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { TruncatedCell, TableHeaderLabel } from '../components/ui/TruncatedCell'
 import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 
 interface PageNotifyProps {
@@ -194,7 +194,7 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
-                      <span className="block truncate">{col.label}</span>
+                      <TableHeaderLabel label={col.label} />
                       <ColumnResizeHandle colId={id} currentWidth={w} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} />
                     </th>
                   )
@@ -485,7 +485,7 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
-                      <span className="block truncate">{col.label}</span>
+                      <TableHeaderLabel label={col.label} />
                       <ColumnResizeHandle colId={id} currentWidth={w} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} />
                     </th>
                   )
@@ -944,7 +944,7 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
-                      <span className="block truncate">{col.label}</span>
+                      <TableHeaderLabel label={col.label} />
                       <ColumnResizeHandle colId={id} currentWidth={w} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} />
                     </th>
                   )
@@ -1164,7 +1164,7 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
-                      <span className="block truncate">{col.label}</span>
+                      <TableHeaderLabel label={col.label} />
                       <ColumnResizeHandle colId={id} currentWidth={w} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} />
                     </th>
                   )

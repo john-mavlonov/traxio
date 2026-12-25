@@ -18,7 +18,7 @@ import (
 )
 
 // AppVersion is injected at build time via -ldflags="-X traxio/internal/api.AppVersion=v1.0.0"
-var AppVersion = "v1.0.42"
+var AppVersion = "v1.0.43"
 
 var safeUpdateTagRe = regexp.MustCompile(`^[a-zA-Z0-9._/\-]{1,64}$`)
 

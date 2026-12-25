@@ -61,3 +61,20 @@ export function TruncatedCell({
     </Tooltip>
   )
 }
+
+interface TableHeaderLabelProps {
+  label: string
+  fullLabel?: string
+  className?: string
+}
+
+/**
+ * Truncatable table header label that shows our styled Tooltip with the full column name
+ * (especially helpful when headers are abbreviated or columns are narrowed by dragging).
+ */
+export function TableHeaderLabel({ label, fullLabel, className = '' }: TableHeaderLabelProps) {
+  const full = fullLabel || label
+  const span = <span className={`block truncate ${className}`}>{label}</span>
+  if (full === label && label.length <= 8) return span
+  return <Tooltip content={full}>{span}</Tooltip>
+}

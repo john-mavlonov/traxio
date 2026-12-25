@@ -22,7 +22,7 @@ import {
   type ColumnDef,
 } from '../components/ui/ColumnsSelectorModal'
 import { CopyableText } from '../components/ui/CopyableText'
-import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { TruncatedCell, TableHeaderLabel } from '../components/ui/TruncatedCell'
 import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 import { RECENT_CLICKS_COLUMNS_OPTIONS } from '../data/dashboardCatalog'
 import { useHashTab } from '../hooks/useHashTab'
@@ -920,7 +920,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                             col.align === 'right' ? 'text-right' : 'text-left'
                           }`}
                         >
-                          <span className="block truncate">{col.label}</span>
+                          <TableHeaderLabel label={col.label} />
                           <ColumnResizeHandle
                             colId={colId}
                             currentWidth={w}
