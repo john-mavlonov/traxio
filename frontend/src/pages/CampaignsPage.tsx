@@ -111,22 +111,23 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
   const renderCell = (colId: string, c: Campaign) => {
     switch (colId) {
       case 'group':
-        return <span className="text-slate-300 whitespace-nowrap">{c.groupName || 'Общие'}</span>
+        return <TruncatedCell text={c.groupName || 'Общие'} maxWidth={campColWidths.getWidth('group', 130)} className="text-slate-300" />
       case 'domain':
-        return <span className="font-mono text-[12px] text-slate-400 whitespace-nowrap">{c.domain}</span>
+        return <TruncatedCell text={c.domain} maxWidth={campColWidths.getWidth('domain', 170)} mono className="text-[12px] text-slate-400" />
       case 'link': {
         const url = buildTrackingUrl(c.domain, c.alias, c.parameters)
+        const linkW = campColWidths.getWidth('link', 240) ?? 240
         return (
           <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
             <button
               onClick={(e) => copyLink(e, c)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0A0D14] border border-[#1E2638] hover:border-[#3B82F6]/50 font-mono text-[12px] text-slate-300 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <span>{url}</span>
+              <TruncatedCell text={url} maxWidth={Math.max(80, linkW - 64)} mono />
               {copiedId === c.id ? (
-                <Check className="w-3.5 h-3.5 text-[#10B981]" />
+                <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
               ) : (
-                <Copy className="w-3.5 h-3.5 text-slate-500" />
+                <Copy className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               )}
             </button>
             <a
@@ -219,7 +220,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                   }`}
                 >
                   <span className="inline-flex items-center gap-1 max-w-full">
-                    <span className="truncate">Кампания</span>
+                    <TableHeaderLabel label="Кампания" />
                     {sortCol === 'name' &&
                       (sortDir === 'desc' ? (
                         <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />

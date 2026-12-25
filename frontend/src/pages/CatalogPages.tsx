@@ -181,7 +181,7 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
                   style={{ width: `${lpColWidths.getWidth('name', 210)}px`, maxWidth: `${lpColWidths.getWidth('name', 210)}px` }}
                   className="relative py-3 px-5 whitespace-nowrap select-none"
                 >
-                  <span className="block truncate">Название</span>
+                  <TableHeaderLabel label="Название" />
                   <ColumnResizeHandle colId="name" currentWidth={lpColWidths.getWidth('name', 210)} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} />
                 </th>
                 {selectedCols.map((id) => {
@@ -472,7 +472,7 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
                   style={{ width: `${offerColWidths.getWidth('name', 210)}px`, maxWidth: `${offerColWidths.getWidth('name', 210)}px` }}
                   className="relative py-3 px-5 whitespace-nowrap select-none"
                 >
-                  <span className="block truncate">Оффер</span>
+                  <TableHeaderLabel label="Оффер" />
                   <ColumnResizeHandle colId="name" currentWidth={offerColWidths.getWidth('name', 210)} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} />
                 </th>
                 {selectedCols.map((id) => {
@@ -594,6 +594,12 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
   const [modalOpen, setModalOpen] = useState(false)
   const [checkingId, setCheckingId] = useState<string | null>(null)
   const [issuingId, setIssuingId] = useState<string | null>(null)
+  const domColWidths = useColumnWidths('traxio_colw_domains', {
+    domain: 210,
+    ssl: 220,
+    defaultCamp: 240,
+    campaigns: 100,
+  })
   const [deleting, setDeleting] = useState<any | null>(null)
 
   const handleIssueSSL = async (id: string) => {
@@ -732,10 +738,22 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11.5px] text-slate-400 uppercase">
-                <th className="py-3 px-5 whitespace-nowrap">Домен</th>
-                <th className="py-3 px-4 whitespace-nowrap">DNS / SSL-статус</th>
-                <th className="py-3 px-4 whitespace-nowrap min-w-[230px]">Кампания на корне (/)</th>
-                <th className="py-3 px-4 text-right whitespace-nowrap">Кампаний</th>
+                <th className="relative py-3 px-5 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('domain', 210)}px`, maxWidth: `${domColWidths.getWidth('domain', 210)}px` }}>
+                  <TableHeaderLabel label="Домен" />
+                  <ColumnResizeHandle colId="domain" currentWidth={domColWidths.getWidth('domain', 210)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
+                </th>
+                <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('ssl', 220)}px`, maxWidth: `${domColWidths.getWidth('ssl', 220)}px` }}>
+                  <TableHeaderLabel label="DNS / SSL-статус" />
+                  <ColumnResizeHandle colId="ssl" currentWidth={domColWidths.getWidth('ssl', 220)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
+                </th>
+                <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('defaultCamp', 240)}px`, minWidth: '210px' }}>
+                  <TableHeaderLabel label="Кампания на корне (/)" />
+                  <ColumnResizeHandle colId="defaultCamp" currentWidth={domColWidths.getWidth('defaultCamp', 240)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
+                </th>
+                <th className="relative py-3 px-4 text-right whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('campaigns', 100)}px` }}>
+                  <TableHeaderLabel label="Кампаний" />
+                  <ColumnResizeHandle colId="campaigns" currentWidth={domColWidths.getWidth('campaigns', 100)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
+                </th>
                 <th className="py-3 px-4 text-right w-28">Действия</th>
               </tr>
             </thead>
@@ -753,27 +771,29 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
                   const isLocal = sslStr.startsWith('Локальный')
                   return (
                     <tr key={d.id} className="hover:bg-[#161C2C]/70">
-                      <td className="py-3.5 px-5 font-mono font-medium text-white whitespace-nowrap">{d.domain}</td>
+                      <td className="py-3.5 px-5 font-medium text-white whitespace-nowrap">
+                        <TruncatedCell text={d.domain} maxWidth={domColWidths.getWidth('domain', 210)} mono />
+                      </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         {d.status === 'checking' ? (
                           <span className="inline-flex items-center gap-1.5 text-[#60A5FA]">
                             <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
-                            {d.ssl}
+                            <TruncatedCell text={d.ssl} maxWidth={Math.max(80, (domColWidths.getWidth('ssl', 220) ?? 220) - 24)} />
                           </span>
                         ) : d.status === 'online' ? (
                           <span className="inline-flex items-center gap-1.5 text-[#34D399]">
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
-                            {d.ssl}
+                            <TruncatedCell text={d.ssl} maxWidth={Math.max(80, (domColWidths.getWidth('ssl', 220) ?? 220) - 24)} />
                           </span>
                         ) : d.status === 'error' ? (
                           <span className="inline-flex items-center gap-1.5 text-[#FDA4AF]">
                             <XCircle className="w-4 h-4 shrink-0 text-[#FB7185]" />
-                            {d.ssl}
+                            <TruncatedCell text={d.ssl} maxWidth={Math.max(80, (domColWidths.getWidth('ssl', 220) ?? 220) - 24)} />
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 text-[#FCD34D]">
                             <AlertTriangle className="w-4 h-4 shrink-0 text-[#F59E0B]" />
-                            {d.ssl}
+                            <TruncatedCell text={d.ssl} maxWidth={Math.max(80, (domColWidths.getWidth('ssl', 220) ?? 220) - 24)} />
                           </span>
                         )}
                       </td>
@@ -931,7 +951,7 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
                   style={{ width: `${netColWidths.getWidth('name', 190)}px`, maxWidth: `${netColWidths.getWidth('name', 190)}px` }}
                   className="relative py-3 px-5 whitespace-nowrap select-none"
                 >
-                  <span className="block truncate">Партнёрка</span>
+                  <TableHeaderLabel label="Партнёрка" />
                   <ColumnResizeHandle colId="name" currentWidth={netColWidths.getWidth('name', 190)} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} />
                 </th>
                 {selectedCols.map((id) => {
@@ -1151,7 +1171,7 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
                   style={{ width: `${srcColWidths.getWidth('name', 190)}px`, maxWidth: `${srcColWidths.getWidth('name', 190)}px` }}
                   className="relative py-3 px-5 whitespace-nowrap select-none"
                 >
-                  <span className="block truncate">Источник</span>
+                  <TableHeaderLabel label="Источник" />
                   <ColumnResizeHandle colId="name" currentWidth={srcColWidths.getWidth('name', 190)} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} />
                 </th>
                 {selectedCols.map((id) => {
@@ -1301,6 +1321,13 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
   const [twoFAUrl, setTwoFAUrl] = useState('')
   const [twoFACode, setTwoFACode] = useState('')
   const [auditLogs, setAuditLogs] = useState<any[]>([])
+  const auditColWidths = useColumnWidths('traxio_colw_audit', {
+    time: 135,
+    action: 150,
+    entity: 160,
+    details: 280,
+    ip: 140,
+  })
 
   useEffect(() => {
     api
@@ -1671,11 +1698,26 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
           <table className="w-full text-left border-collapse text-[12.5px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
-                <th className="py-2.5 px-4">Время</th>
-                <th className="py-2.5 px-3">Действие</th>
-                <th className="py-2.5 px-3">Объект</th>
-                <th className="py-2.5 px-3">Детали</th>
-                <th className="py-2.5 px-4 text-right">IP</th>
+                <th className="relative py-2.5 px-4 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('time', 135)}px` }}>
+                  <TableHeaderLabel label="Время" />
+                  <ColumnResizeHandle colId="time" currentWidth={auditColWidths.getWidth('time', 135)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
+                </th>
+                <th className="relative py-2.5 px-3 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('action', 150)}px` }}>
+                  <TableHeaderLabel label="Действие" />
+                  <ColumnResizeHandle colId="action" currentWidth={auditColWidths.getWidth('action', 150)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
+                </th>
+                <th className="relative py-2.5 px-3 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('entity', 160)}px` }}>
+                  <TableHeaderLabel label="Объект" />
+                  <ColumnResizeHandle colId="entity" currentWidth={auditColWidths.getWidth('entity', 160)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
+                </th>
+                <th className="relative py-2.5 px-3 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('details', 280)}px` }}>
+                  <TableHeaderLabel label="Детали" />
+                  <ColumnResizeHandle colId="details" currentWidth={auditColWidths.getWidth('details', 280)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
+                </th>
+                <th className="relative py-2.5 px-4 text-right whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('ip', 140)}px` }}>
+                  <TableHeaderLabel label="IP" />
+                  <ColumnResizeHandle colId="ip" currentWidth={auditColWidths.getWidth('ip', 140)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E2638]/60">
@@ -1689,10 +1731,18 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
                 auditLogs.slice(0, 20).map((a) => (
                   <tr key={a.id} className="hover:bg-[#161C2C]/60">
                     <td className="py-2.5 px-4 font-mono text-slate-400 whitespace-nowrap">{a.time}</td>
-                    <td className="py-2.5 px-3 font-mono text-[#60A5FA] whitespace-nowrap">{a.action}</td>
-                    <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">{a.entity}</td>
-                    <td className="py-2.5 px-3 text-slate-400">{a.details}</td>
-                    <td className="py-2.5 px-4 text-right font-mono text-slate-500 whitespace-nowrap">{a.ip}</td>
+                    <td className="py-2.5 px-3 text-[#60A5FA] whitespace-nowrap">
+                      <TruncatedCell text={a.action} maxWidth={auditColWidths.getWidth('action', 150)} mono />
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                      <TruncatedCell text={a.entity} maxWidth={auditColWidths.getWidth('entity', 160)} />
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+                      <TruncatedCell text={a.details} maxWidth={auditColWidths.getWidth('details', 280)} />
+                    </td>
+                    <td className="py-2.5 px-4 text-right text-slate-500 whitespace-nowrap">
+                      <TruncatedCell text={a.ip} maxWidth={auditColWidths.getWidth('ip', 140)} mono />
+                    </td>
                   </tr>
                 ))
               )}

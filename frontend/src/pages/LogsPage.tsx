@@ -658,24 +658,36 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
             <table className="w-full text-left border-collapse text-[12.5px]">
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                  <th className="py-3 px-4 whitespace-nowrap">Время</th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('campaign', 160)}px` }}>
-                    <span className="block truncate">Кампания</span>
+                  <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('time', 135)}px`, maxWidth: `${convColWidths.getWidth('time', 135)}px` }}>
+                    <TableHeaderLabel label="Время" />
+                    <ColumnResizeHandle colId="time" currentWidth={convColWidths.getWidth('time', 135)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('campaign', 160)}px`, maxWidth: `${convColWidths.getWidth('campaign', 160)}px` }}>
+                    <TableHeaderLabel label="Кампания" />
                     <ColumnResizeHandle colId="campaign" currentWidth={convColWidths.getWidth('campaign', 160)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('offer', 170)}px` }}>
-                    <span className="block truncate">Оффер</span>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('offer', 170)}px`, maxWidth: `${convColWidths.getWidth('offer', 170)}px` }}>
+                    <TableHeaderLabel label="Оффер" />
                     <ColumnResizeHandle colId="offer" currentWidth={convColWidths.getWidth('offer', 170)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('subId1', 155)}px` }}>
-                    <span className="block truncate">Sub ID 1</span>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('subId1', 155)}px`, maxWidth: `${convColWidths.getWidth('subId1', 155)}px` }}>
+                    <TableHeaderLabel label="Sub ID 1" />
                     <ColumnResizeHandle colId="subId1" currentWidth={convColWidths.getWidth('subId1', 155)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="py-3 px-3 whitespace-nowrap">Страна</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Статус</th>
-                  <th className="py-3 px-3 text-right whitespace-nowrap">Выплата</th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('clickId', 165)}px` }}>
-                    <span className="block truncate">Click ID / TID</span>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('country', 90)}px`, maxWidth: `${convColWidths.getWidth('country', 90)}px` }}>
+                    <TableHeaderLabel label="Страна" />
+                    <ColumnResizeHandle colId="country" currentWidth={convColWidths.getWidth('country', 90)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('status', 110)}px`, maxWidth: `${convColWidths.getWidth('status', 110)}px` }}>
+                    <TableHeaderLabel label="Статус" />
+                    <ColumnResizeHandle colId="status" currentWidth={convColWidths.getWidth('status', 110)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 text-right whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('payout', 95)}px`, maxWidth: `${convColWidths.getWidth('payout', 95)}px` }}>
+                    <TableHeaderLabel label="Выплата" />
+                    <ColumnResizeHandle colId="payout" currentWidth={convColWidths.getWidth('payout', 95)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('clickId', 165)}px`, maxWidth: `${convColWidths.getWidth('clickId', 165)}px` }}>
+                    <TableHeaderLabel label="Click ID / TID" />
                     <ColumnResizeHandle colId="clickId" currentWidth={convColWidths.getWidth('clickId', 165)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Действия</th>
@@ -746,8 +758,12 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                           ${Number(cv.payout ?? 0).toFixed(2)}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11.5px] text-slate-400 whitespace-nowrap">
-                          <CopyableText text={String(cv.clickId ?? '')} maxWidthClass="max-w-[140px]" />
-                          {cv.tid && <div className="text-[10.5px] text-slate-500 mt-0.5">TID: {cv.tid}</div>}
+                          <CopyableText text={String(cv.clickId ?? '')} maxWidth={convColWidths.getWidth('clickId', 165)} />
+                          {cv.tid && (
+                            <div className="text-[10.5px] text-slate-500 mt-0.5">
+                              <TruncatedCell text={`TID: ${cv.tid}`} maxWidth={convColWidths.getWidth('clickId', 165)} mono />
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
@@ -791,14 +807,32 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
             <table className="w-full text-left border-collapse text-[12.5px]">
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                  <th className="py-3 px-4 whitespace-nowrap">Время</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Направление</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Click ID</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Статус</th>
-                  <th className="py-3 px-3 text-right whitespace-nowrap">Выплата</th>
-                  <th className="py-3 px-3 whitespace-nowrap">HTTP</th>
-                  <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('url', 300)}px` }}>
-                    <span className="block truncate">URL / Детали</span>
+                  <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('time', 135)}px`, maxWidth: `${pbColWidths.getWidth('time', 135)}px` }}>
+                    <TableHeaderLabel label="Время" />
+                    <ColumnResizeHandle colId="time" currentWidth={pbColWidths.getWidth('time', 135)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('direction', 115)}px`, maxWidth: `${pbColWidths.getWidth('direction', 115)}px` }}>
+                    <TableHeaderLabel label="Направление" />
+                    <ColumnResizeHandle colId="direction" currentWidth={pbColWidths.getWidth('direction', 115)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('clickId', 150)}px`, maxWidth: `${pbColWidths.getWidth('clickId', 150)}px` }}>
+                    <TableHeaderLabel label="Click ID" />
+                    <ColumnResizeHandle colId="clickId" currentWidth={pbColWidths.getWidth('clickId', 150)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('status', 95)}px`, maxWidth: `${pbColWidths.getWidth('status', 95)}px` }}>
+                    <TableHeaderLabel label="Статус" />
+                    <ColumnResizeHandle colId="status" currentWidth={pbColWidths.getWidth('status', 95)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 text-right whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('payout', 95)}px`, maxWidth: `${pbColWidths.getWidth('payout', 95)}px` }}>
+                    <TableHeaderLabel label="Выплата" />
+                    <ColumnResizeHandle colId="payout" currentWidth={pbColWidths.getWidth('payout', 95)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('http', 75)}px`, maxWidth: `${pbColWidths.getWidth('http', 75)}px` }}>
+                    <TableHeaderLabel label="HTTP" />
+                    <ColumnResizeHandle colId="http" currentWidth={pbColWidths.getWidth('http', 75)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('url', 300)}px`, maxWidth: `${pbColWidths.getWidth('url', 300)}px` }}>
+                    <TableHeaderLabel label="URL / Детали" />
                     <ColumnResizeHandle colId="url" currentWidth={pbColWidths.getWidth('url', 300)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Действия</th>
@@ -827,7 +861,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                         </span>
                       </td>
                       <td className="py-3 px-3 text-slate-200 whitespace-nowrap">
-                        <CopyableText text={String(pb.clickId ?? '')} maxWidthClass="max-w-[140px]" />
+                        <CopyableText text={String(pb.clickId ?? '')} maxWidth={pbColWidths.getWidth('clickId', 150)} />
                       </td>
                       <td className="py-3 px-3 text-[#10B981] whitespace-nowrap">{pb.status}</td>
                       <td className="py-3 px-3 text-right text-[#10B981] whitespace-nowrap">

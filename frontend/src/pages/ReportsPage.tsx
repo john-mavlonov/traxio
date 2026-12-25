@@ -791,7 +791,7 @@ export function ReportsPage({
                   }`}
                 >
                   <span className="inline-flex items-center gap-1 max-w-full">
-                    <span className="truncate">{activeGroupsLabel}</span>
+                    <TableHeaderLabel label={activeGroupsLabel} />
                     {sortCol === 'group' &&
                       (sortDir === 'desc' ? (
                         <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />
@@ -875,8 +875,13 @@ export function ReportsPage({
                       </td>
                       {selectedCols.map((colId) => {
                         const cell = formatCell(colId, r)
+                        const cw = reportColWidths.getWidth(colId)
                         return (
-                          <td key={colId} className={`py-3 px-3 text-right whitespace-nowrap ${cell.cls}`}>
+                          <td
+                            key={colId}
+                            style={cw ? { width: `${cw}px`, maxWidth: `${cw}px` } : undefined}
+                            className={`py-3 px-3 text-right whitespace-nowrap overflow-hidden text-ellipsis ${cell.cls}`}
+                          >
                             {cell.text}
                           </td>
                         )
