@@ -395,13 +395,16 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 			switch matchedFilterKey {
 			case "bot", "spy_tools":
 				ev.Verdict = "bot"
+				if det.BotReason != "" {
+					ev.VerdictReason = det.BotReason
+				}
 			case "proxy":
 				ev.Verdict = "proxy"
+				if det.BotReason != "" {
+					ev.VerdictReason = det.BotReason
+				}
 			default:
 				ev.Verdict = "blocked"
-			}
-			if (det.IsBot || det.IsProxy) && det.BotReason != "" {
-				ev.VerdictReason = det.BotReason
 			}
 		} else {
 			ev.Verdict = "allowed"

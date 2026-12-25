@@ -217,7 +217,7 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F59E0B]/15 border border-[#F59E0B]/30 text-[#F59E0B] text-[12px] font-semibold">
                   <ShieldAlert className="w-4 h-4" />
-                  {click.verdict === 'bot' ? 'Бот / Клоака' : click.verdict === 'proxy' ? 'Прокси / VPN' : 'Клоака'}
+                  {click.verdict === 'bot' ? 'Бот' : click.verdict === 'proxy' ? 'Прокси / VPN' : 'Перехват'}
                 </span>
               )}
 
