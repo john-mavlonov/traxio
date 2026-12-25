@@ -22,6 +22,8 @@ import { UpdatesPanel } from '../components/UpdatesPanel'
 import { BotDBPanel } from '../components/BotDBPanel'
 import { useHashTab } from '../hooks/useHashTab'
 import { setSystemTimeZone, type DateRange } from '../components/ui/DateRangePicker'
+import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 
 interface PageNotifyProps {
   onNotify?: (msg: string, type?: 'success' | 'error' | 'warning' | 'info') => void
@@ -57,6 +59,7 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
   const [selectedCols, setSelectedCols] = useTableColumns('traxio_cols_landings_v2', DEFAULT_LANDING_COLS)
+  const lpColWidths = useColumnWidths('traxio_colw_landings', { name: 210, group: 130, url: 240 })
 
   const openPreview = async (l: any) => {
     setPreviewItem(l)
@@ -174,13 +177,25 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
-                <th className="py-3 px-5 whitespace-nowrap">Название</th>
+                <th
+                  style={{ width: `${lpColWidths.getWidth('name', 210)}px`, maxWidth: `${lpColWidths.getWidth('name', 210)}px` }}
+                  className="relative py-3 px-5 whitespace-nowrap select-none"
+                >
+                  <span className="block truncate">Название</span>
+                  <ColumnResizeHandle colId="name" currentWidth={lpColWidths.getWidth('name', 210)} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} />
+                </th>
                 {selectedCols.map((id) => {
                   const col = colMap.get(id)
                   if (!col) return null
+                  const w = lpColWidths.getWidth(id)
                   return (
-                    <th key={id} className={`py-3 px-4 whitespace-nowrap ${col.align === 'right' ? 'text-right' : 'text-left'}`}>
-                      {col.label}
+                    <th
+                      key={id}
+                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                    >
+                      <span className="block truncate">{col.label}</span>
+                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} />
                     </th>
                   )
                 })}
@@ -201,9 +216,9 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
                       <button
                         type="button"
                         onClick={() => setEditing(l)}
-                        className="hover:text-[#60A5FA] transition-colors cursor-pointer text-left"
+                        className="hover:text-[#60A5FA] transition-colors cursor-pointer text-left block max-w-full"
                       >
-                        {l.name}
+                        <TruncatedCell text={l.name} maxWidth={lpColWidths.getWidth('name', 210)} />
                       </button>
                     </td>
                     {selectedCols.map((id) => {
@@ -211,8 +226,8 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
                       if (!col) return null
                       let content: React.ReactNode = '—'
                       if (id === 'type') content = <span className="text-slate-300">{l.type}</span>
-                      else if (id === 'group') content = <span className="text-slate-400">{l.group}</span>
-                      else if (id === 'url') content = <span className="font-mono text-[12px] text-slate-400 truncate max-w-[240px] block">{l.url || '—'}</span>
+                      else if (id === 'group') content = <TruncatedCell text={l.group} maxWidth={lpColWidths.getWidth('group', 130)} className="text-slate-400" />
+                      else if (id === 'url') content = <TruncatedCell text={l.url} maxWidth={lpColWidths.getWidth('url', 240)} mono className="text-[12px] text-slate-400" />
                       else if (id === 'size') content = <span className="font-mono text-slate-400">{fmtSize(l.sizeBytes)}</span>
                       else if (id === 'updated') content = <span className="text-slate-500 font-mono text-[12px]">{l.updatedAt ? String(l.updatedAt).slice(0, 10) : '—'}</span>
                       else content = renderKeitaroStatCell(id, l)
@@ -375,6 +390,7 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
   const [editing, setEditing] = useState<any | null>(null)
   const [deleting, setDeleting] = useState<any | null>(null)
   const [selectedCols, setSelectedCols] = useTableColumns('traxio_cols_offers_v2', DEFAULT_OFFER_COLS)
+  const offerColWidths = useColumnWidths('traxio_colw_offers', { name: 210, network: 150, url: 240 })
   const colMap = new Map(OFFER_COLUMNS.map((c) => [c.id, c]))
 
   const load = () => {
@@ -452,13 +468,25 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
-                <th className="py-3 px-5 whitespace-nowrap">Оффер</th>
+                <th
+                  style={{ width: `${offerColWidths.getWidth('name', 210)}px`, maxWidth: `${offerColWidths.getWidth('name', 210)}px` }}
+                  className="relative py-3 px-5 whitespace-nowrap select-none"
+                >
+                  <span className="block truncate">Оффер</span>
+                  <ColumnResizeHandle colId="name" currentWidth={offerColWidths.getWidth('name', 210)} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} />
+                </th>
                 {selectedCols.map((id) => {
                   const col = colMap.get(id)
                   if (!col) return null
+                  const w = offerColWidths.getWidth(id)
                   return (
-                    <th key={id} className={`py-3 px-4 whitespace-nowrap ${col.align === 'right' ? 'text-right' : 'text-left'}`}>
-                      {col.label}
+                    <th
+                      key={id}
+                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                    >
+                      <span className="block truncate">{col.label}</span>
+                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} />
                     </th>
                   )
                 })}
@@ -479,17 +507,17 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
                       <button
                         type="button"
                         onClick={() => setEditing(o)}
-                        className="hover:text-[#60A5FA] transition-colors cursor-pointer text-left"
+                        className="hover:text-[#60A5FA] transition-colors cursor-pointer text-left block max-w-full"
                       >
-                        {o.name}
+                        <TruncatedCell text={o.name} maxWidth={offerColWidths.getWidth('name', 210)} />
                       </button>
                     </td>
                     {selectedCols.map((id) => {
                       const col = colMap.get(id)
                       if (!col) return null
                       let content: React.ReactNode = '—'
-                      if (id === 'network') content = <span className="text-slate-300">{o.network || '—'}</span>
-                      else if (id === 'url') content = <span className="font-mono text-[12px] text-slate-400 truncate max-w-[260px] block">{o.url}</span>
+                      if (id === 'network') content = <TruncatedCell text={o.network} maxWidth={offerColWidths.getWidth('network', 150)} className="text-slate-300" />
+                      else if (id === 'url') content = <TruncatedCell text={o.url} maxWidth={offerColWidths.getWidth('url', 240)} mono className="text-[12px] text-slate-400" />
                       else if (id === 'country') content = <span className="font-mono text-slate-300">{o.country || 'Все'}</span>
                       else if (id === 'payout') content = <span className="font-mono text-[#10B981]">${Number(o.payout ?? 0).toFixed(2)}</span>
                       else if (id === 'cap') content = <span className="font-mono text-slate-300">{o.dailyCap > 0 ? o.dailyCap : '∞'}</span>
@@ -832,6 +860,7 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<any | null>(null)
   const [selectedCols, setSelectedCols] = useTableColumns('traxio_cols_networks_v2', DEFAULT_NETWORK_COLS)
+  const netColWidths = useColumnWidths('traxio_colw_networks', { name: 190, postback: 280, offerParams: 190 })
   const colMap = new Map(NETWORK_COLUMNS.map((c) => [c.id, c]))
 
   const load = () => {
@@ -898,13 +927,25 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
-                <th className="py-3 px-5 whitespace-nowrap">Партнёрка</th>
+                <th
+                  style={{ width: `${netColWidths.getWidth('name', 190)}px`, maxWidth: `${netColWidths.getWidth('name', 190)}px` }}
+                  className="relative py-3 px-5 whitespace-nowrap select-none"
+                >
+                  <span className="block truncate">Партнёрка</span>
+                  <ColumnResizeHandle colId="name" currentWidth={netColWidths.getWidth('name', 190)} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} />
+                </th>
                 {selectedCols.map((id) => {
                   const col = colMap.get(id)
                   if (!col) return null
+                  const w = netColWidths.getWidth(id)
                   return (
-                    <th key={id} className={`py-3 px-4 whitespace-nowrap ${col.align === 'right' ? 'text-right' : 'text-left'}`}>
-                      {col.label}
+                    <th
+                      key={id}
+                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                    >
+                      <span className="block truncate">{col.label}</span>
+                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} />
                     </th>
                   )
                 })}
@@ -925,9 +966,9 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
                       <button
                         type="button"
                         onClick={() => setEditing(n)}
-                        className="hover:text-[#60A5FA] transition-colors cursor-pointer text-left"
+                        className="hover:text-[#60A5FA] transition-colors cursor-pointer text-left block max-w-full"
                       >
-                        {n.name}
+                        <TruncatedCell text={n.name} maxWidth={netColWidths.getWidth('name', 190)} />
                       </button>
                     </td>
                     {selectedCols.map((id) => {
@@ -943,9 +984,9 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
                               setCopiedId(n.id)
                               setTimeout(() => setCopiedId(null), 1500)
                             }}
-                            className="inline-flex items-center gap-1.5 font-mono text-[12px] text-slate-400 hover:text-slate-200 max-w-[360px] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 font-mono text-[12px] text-slate-400 hover:text-slate-200 cursor-pointer"
                           >
-                            <span className="truncate">{n.postback}</span>
+                            <TruncatedCell text={n.postback} maxWidth={Math.max(80, (netColWidths.getWidth('postback', 280) ?? 280) - 24)} mono />
                             {copiedId === n.id ? (
                               <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
                             ) : (
@@ -954,7 +995,7 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
                           </button>
                         )
                       }
-                      else if (id === 'offerParams') content = <span className="font-mono text-[12px] text-slate-400">{n.offerParams || '—'}</span>
+                      else if (id === 'offerParams') content = <TruncatedCell text={n.offerParams} maxWidth={netColWidths.getWidth('offerParams', 190)} mono className="text-[12px] text-slate-400" />
                       else if (id === 'offers') content = <span className="font-mono text-slate-300">{n.offers ?? 0}</span>
                       else content = renderKeitaroStatCell(id, n)
                       return (
@@ -1036,6 +1077,7 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
   const [editing, setEditing] = useState<any | null>(null)
   const [deleting, setDeleting] = useState<any | null>(null)
   const [selectedCols, setSelectedCols] = useTableColumns('traxio_cols_sources_v2', DEFAULT_SOURCE_COLS)
+  const srcColWidths = useColumnWidths('traxio_colw_sources', { name: 190, s2s: 260, params: 200 })
   const colMap = new Map(SOURCE_COLUMNS.map((c) => [c.id, c]))
 
   const load = () => {
@@ -1105,13 +1147,25 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
-                <th className="py-3 px-5 whitespace-nowrap">Источник</th>
+                <th
+                  style={{ width: `${srcColWidths.getWidth('name', 190)}px`, maxWidth: `${srcColWidths.getWidth('name', 190)}px` }}
+                  className="relative py-3 px-5 whitespace-nowrap select-none"
+                >
+                  <span className="block truncate">Источник</span>
+                  <ColumnResizeHandle colId="name" currentWidth={srcColWidths.getWidth('name', 190)} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} />
+                </th>
                 {selectedCols.map((id) => {
                   const col = colMap.get(id)
                   if (!col) return null
+                  const w = srcColWidths.getWidth(id)
                   return (
-                    <th key={id} className={`py-3 px-4 whitespace-nowrap ${col.align === 'right' ? 'text-right' : 'text-left'}`}>
-                      {col.label}
+                    <th
+                      key={id}
+                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                    >
+                      <span className="block truncate">{col.label}</span>
+                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} />
                     </th>
                   )
                 })}
@@ -1132,17 +1186,17 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
                       <button
                         type="button"
                         onClick={() => setEditing(s)}
-                        className="hover:text-[#60A5FA] transition-colors cursor-pointer text-left"
+                        className="hover:text-[#60A5FA] transition-colors cursor-pointer text-left block max-w-full"
                       >
-                        {s.name}
+                        <TruncatedCell text={s.name} maxWidth={srcColWidths.getWidth('name', 190)} />
                       </button>
                     </td>
                     {selectedCols.map((id) => {
                       const col = colMap.get(id)
                       if (!col) return null
                       let content: React.ReactNode = '—'
-                      if (id === 's2s') content = <span className="font-mono text-[12px] text-[#60A5FA]">{s.s2s || '—'}</span>
-                      else if (id === 'params') content = <span className="font-mono text-[12px] text-slate-400">{s.params || '—'}</span>
+                      if (id === 's2s') content = <TruncatedCell text={s.s2s} maxWidth={srcColWidths.getWidth('s2s', 260)} mono className="text-[12px] text-[#60A5FA]" />
+                      else if (id === 'params') content = <TruncatedCell text={s.params} maxWidth={srcColWidths.getWidth('params', 200)} mono className="text-[12px] text-slate-400" />
                       else if (id === 'campaigns') content = <span className="font-mono text-slate-200">{s.campaigns ?? 0}</span>
                       else content = renderKeitaroStatCell(id, s)
                       return (

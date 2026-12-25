@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
+import { Tooltip } from './Tooltip'
+import { formatCompactIP } from './TruncatedCell'
 
 interface CopyableTextProps {
   text: string
   display?: string
   className?: string
   mono?: boolean
+  maxWidth?: number
   maxWidthClass?: string
+  compactIP?: boolean
 }
 
 /**
- * Inline copyable text with instant green check feedback.
+ * Inline copyable text with instant green check feedback and styled Tooltip for full value.
  * Stops click propagation so it can be safely placed inside clickable table rows.
  */
 export function CopyableText({
@@ -18,11 +22,16 @@ export function CopyableText({
   display,
   className = '',
   mono = true,
-  maxWidthClass = 'max-w-[180px]',
+  maxWidth,
+  maxWidthClass = 'max-w-[160px]',
+  compactIP = false,
 }: CopyableTextProps) {
   const [copied, setCopied] = useState(false)
 
   if (!text) return <span className="text-slate-500">—</span>
+
+  const shown = display ?? (compactIP ? formatCompactIP(text) : text)
+  const needsTooltip = shown !== text || text.length > 16
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -31,11 +40,24 @@ export function CopyableText({
     window.setTimeout(() => setCopied(false), 1400)
   }
 
+  const labelSpan = (
+    <span
+      className={`block truncate ${mono ? 'font-mono' : ''} ${maxWidth ? '' : maxWidthClass}`}
+      style={maxWidth ? { maxWidth: `${Math.max(48, maxWidth - 26)}px` } : undefined}
+    >
+      {shown}
+    </span>
+  )
+
   return (
-    <span className={`group/copy inline-flex items-center gap-1.5 min-w-0 ${className}`}>
-      <span title={text} className={`truncate ${mono ? 'font-mono' : ''} ${maxWidthClass}`}>
-        {display ?? text}
-      </span>
+    <span className={`group/copy inline-flex items-center gap-1 min-w-0 ${className}`}>
+      {needsTooltip ? (
+        <Tooltip content={<span className="break-all font-mono text-[11.5px]">{text}</span>}>
+          {labelSpan}
+        </Tooltip>
+      ) : (
+        labelSpan
+      )}
       <button
         type="button"
         onClick={handleCopy}

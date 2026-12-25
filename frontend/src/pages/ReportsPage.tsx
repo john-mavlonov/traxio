@@ -7,6 +7,8 @@ import type { DateRange } from '../components/ui/DateRangePicker'
 import type { Campaign } from '../types/traxio'
 import { api } from '../api/client'
 import { formatLanguageName } from '../utils/languageNames'
+import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 
 interface ReportRow {
   group: string
@@ -213,6 +215,7 @@ export function ReportsPage({
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc')
   const [colsOpen, setColsOpen] = useState(false)
   const [selectedCols, setSelectedCols] = useTableColumns('reports', DEFAULT_REPORT_COLS)
+  const reportColWidths = useColumnWidths('traxio_colw_reports', { group: 260 })
   const [presets, setPresets] = useState<SavedReportPreset[]>(() => {
     try {
       const raw = localStorage.getItem(SAVED_REPORTS_KEY)
@@ -782,19 +785,26 @@ export function ReportsPage({
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                 <th
                   onClick={() => toggleSort('group')}
+                  style={{ width: `${reportColWidths.getWidth('group', 260)}px`, maxWidth: `${reportColWidths.getWidth('group', 260)}px` }}
                   className={`sticky left-0 z-10 bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 text-left whitespace-nowrap cursor-pointer select-none transition-colors ${
                     sortCol === 'group' ? 'text-white' : 'hover:text-slate-200'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1">
-                    <span>{activeGroupsLabel}</span>
+                  <span className="inline-flex items-center gap-1 max-w-full">
+                    <span className="truncate">{activeGroupsLabel}</span>
                     {sortCol === 'group' &&
                       (sortDir === 'desc' ? (
-                        <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                        <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />
                       ) : (
-                        <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                        <ArrowUp className="w-3 h-3 text-[#60A5FA] shrink-0" />
                       ))}
                   </span>
+                  <ColumnResizeHandle
+                    colId="group"
+                    currentWidth={reportColWidths.getWidth('group', 260)}
+                    onResize={reportColWidths.setWidth}
+                    onReset={reportColWidths.resetWidth}
+                  />
                 </th>
                 {selectedCols.map((colId) => {
                   const col = colMap.get(colId)
@@ -831,23 +841,29 @@ export function ReportsPage({
                 </tr>
               ) : (
                 <>
-                  {sortedRows.map((r) => (
+                  {sortedRows.map((r) => {
+                    const groupText = (() => {
+                      const activeGroups = [g1, g2, g3].filter((g) => g && g !== 'Нет')
+                      const parts = r.group.split(' → ')
+                      if (activeGroups.length === parts.length && activeGroups.includes('Язык')) {
+                        return parts
+                          .map((p, i) =>
+                            activeGroups[i] === 'Язык'
+                              ? formatLanguageName(p)
+                              : p.replace(/__unknown__/g, 'Неизвестный'),
+                          )
+                          .join(' → ')
+                      }
+                      return r.group.replace(/__unknown__/g, 'Неизвестный')
+                    })()
+                    const groupW = reportColWidths.getWidth('group', 260) ?? 260
+                    return (
                     <tr key={r.group} className="hover:bg-[#161C2C]/70 transition-colors group">
-                      <td className="sticky left-0 z-10 bg-[#111622] group-hover:bg-[#161C2C] border-r border-[#1E2638]/70 py-3 px-4 font-sans font-medium text-slate-200 whitespace-nowrap transition-colors">
-                        {(() => {
-                          const activeGroups = [g1, g2, g3].filter((g) => g && g !== 'Нет')
-                          const parts = r.group.split(' → ')
-                          if (activeGroups.length === parts.length && activeGroups.includes('Язык')) {
-                            return parts
-                              .map((p, i) =>
-                                activeGroups[i] === 'Язык'
-                                  ? formatLanguageName(p)
-                                  : p.replace(/__unknown__/g, 'Неизвестный'),
-                              )
-                              .join(' → ')
-                          }
-                          return r.group.replace(/__unknown__/g, 'Неизвестный')
-                        })()}
+                      <td
+                        style={{ maxWidth: `${groupW}px` }}
+                        className="sticky left-0 z-10 bg-[#111622] group-hover:bg-[#161C2C] border-r border-[#1E2638]/70 py-3 px-4 font-sans font-medium text-slate-200 whitespace-nowrap transition-colors"
+                      >
+                        <TruncatedCell text={groupText} maxWidth={Math.max(80, groupW - 32)} />
                       </td>
                       {selectedCols.map((colId) => {
                         const cell = formatCell(colId, r)
@@ -858,7 +874,8 @@ export function ReportsPage({
                         )
                       })}
                     </tr>
-                  ))}
+                    )
+                  })}
                   {/* Totals Summary Row */}
                   <tr className="bg-[#0D111A]/90 border-t-2 border-[#2C3752] font-semibold">
                     <td className="sticky left-0 z-10 bg-[#0D111A] border-r border-[#1E2638]/70 py-3 px-4 font-sans text-white whitespace-nowrap">

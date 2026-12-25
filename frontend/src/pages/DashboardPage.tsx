@@ -23,6 +23,9 @@ import { CustomSelect } from '../components/ui/CustomSelect'
 import { DateRangePicker, type DateRange } from '../components/ui/DateRangePicker'
 import { DashboardPreferencesModal } from '../components/DashboardPreferencesModal'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
+import { CopyableText } from '../components/ui/CopyableText'
+import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 import {
   BrowserIcon,
   ConnectionIcon,
@@ -308,6 +311,27 @@ export function DashboardPage({
   const [data, setData] = useState<LiveDashboardData>(EMPTY_DASHBOARD)
   const [loading, setLoading] = useState(false)
   const [topSorts, setTopSorts] = useState<Record<string, { key: string; dir: 'desc' | 'asc' }>>({})
+  const recentColWidths = useColumnWidths('traxio_colw_recent_clicks', {
+    event_id: 130,
+    campaign: 150,
+    flow: 160,
+    ip: 155,
+    region: 140,
+    city: 140,
+    device_model: 160,
+    isp: 165,
+    mobile_operator: 140,
+    verdict_reason: 190,
+    destination: 190,
+    subid: 155,
+    sub_id_2: 140,
+    sub_id_3: 140,
+    sub_id_4: 140,
+    sub_id_5: 140,
+    keyword: 150,
+    referer: 165,
+    user_agent: 210,
+  })
 
   const toggleTopSort = (entityKey: string, colKey: string) => {
     setTopSorts((prev) => {
@@ -775,7 +799,7 @@ export function DashboardPage({
                                 matchedCamp ? 'cursor-pointer' : ''
                               }`}
                             >
-                              <td className="py-2.5 px-4 font-medium text-slate-200 whitespace-nowrap max-w-[180px] truncate">
+                              <td className="py-2.5 px-4 font-medium text-slate-200 whitespace-nowrap">
                                 {entityKey === 'countries' ? (
                                   <CountryBadge code={row.name} />
                                 ) : entityKey === 'devices' ? (
@@ -783,7 +807,7 @@ export function DashboardPage({
                                 ) : entityKey === 'connections' ? (
                                   <ConnectionIcon value={row.name} />
                                 ) : (
-                                  displayName
+                                  <TruncatedCell text={displayName} maxWidthClass="max-w-[175px] sm:max-w-[210px]" />
                                 )}
                               </td>
                               {preferences.topColumns.map((colKey) => {
@@ -843,11 +867,24 @@ export function DashboardPage({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase">
-                  {preferences.recentClickColumns.map((col) => (
-                    <th key={col} className="py-2.5 px-3.5 whitespace-nowrap">
-                      {recentColLabelMap.get(col) ?? col}
-                    </th>
-                  ))}
+                  {preferences.recentClickColumns.map((col) => {
+                    const w = recentColWidths.getWidth(col)
+                    return (
+                      <th
+                        key={col}
+                        style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                        className="relative py-2.5 px-3.5 whitespace-nowrap select-none"
+                      >
+                        <span className="block truncate">{recentColLabelMap.get(col) ?? col}</span>
+                        <ColumnResizeHandle
+                          colId={col}
+                          currentWidth={w}
+                          onResize={recentColWidths.setWidth}
+                          onReset={recentColWidths.resetWidth}
+                        />
+                      </th>
+                    )
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1E2638]/60 text-[12.5px]">
@@ -878,11 +915,12 @@ export function DashboardPage({
                     >
                       {preferences.recentClickColumns.map((col) => {
                         const fmtVal = (v: string) => (v === '__unknown__' ? 'Неизвестный' : v || '—')
+                        const colW = recentColWidths.getWidth(col)
                         switch (col) {
                           case 'event_id':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
-                                {log.id}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                <CopyableText text={String(log.id ?? '')} maxWidth={colW ?? 130} />
                               </td>
                             )
                           case 'datetime':
@@ -894,13 +932,13 @@ export function DashboardPage({
                           case 'campaign':
                             return (
                               <td key={col} className="py-2.5 px-3.5 font-medium text-slate-200 whitespace-nowrap">
-                                {log.campaign}
+                                <TruncatedCell text={log.campaign} maxWidth={colW ?? 150} />
                               </td>
                             )
                           case 'flow':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap max-w-[180px] truncate">
-                                {log.stream || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                <TruncatedCell text={log.stream} maxWidth={colW ?? 160} />
                               </td>
                             )
                           case 'os':
@@ -912,7 +950,7 @@ export function DashboardPage({
                           case 'os_version':
                             return (
                               <td key={col} className="py-2.5 px-3.5 font-mono text-[12px] text-slate-300 whitespace-nowrap">
-                                {log.osVersion || '—'}
+                                <TruncatedCell text={log.osVersion} maxWidth={colW ?? 110} mono />
                               </td>
                             )
                           case 'browser':
@@ -924,13 +962,13 @@ export function DashboardPage({
                           case 'browser_version':
                             return (
                               <td key={col} className="py-2.5 px-3.5 font-mono text-[12px] text-slate-300 whitespace-nowrap">
-                                {log.browserVersion || '—'}
+                                <TruncatedCell text={log.browserVersion} maxWidth={colW ?? 120} mono />
                               </td>
                             )
                           case 'ip':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-200 whitespace-nowrap">
-                                {log.ip}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-200 whitespace-nowrap">
+                                <CopyableText text={String(log.ip ?? '')} compactIP maxWidth={colW ?? 155} />
                               </td>
                             )
                           case 'country':
@@ -942,19 +980,19 @@ export function DashboardPage({
                           case 'region':
                             return (
                               <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
-                                {fmtVal(log.region)}
+                                <TruncatedCell text={fmtVal(log.region)} maxWidth={colW ?? 140} />
                               </td>
                             )
                           case 'city':
                             return (
                               <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
-                                {fmtVal(log.city)}
+                                <TruncatedCell text={fmtVal(log.city)} maxWidth={colW ?? 140} />
                               </td>
                             )
                           case 'language':
                             return (
                               <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
-                                {formatLanguageName(log.language)}
+                                <TruncatedCell text={formatLanguageName(log.language)} maxWidth={colW ?? 130} />
                               </td>
                             )
                           case 'device_type':
@@ -966,19 +1004,19 @@ export function DashboardPage({
                           case 'device_model':
                             return (
                               <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
-                                {fmtVal(log.deviceModel)}
+                                <TruncatedCell text={fmtVal(log.deviceModel)} maxWidth={colW ?? 160} />
                               </td>
                             )
                           case 'isp':
                             return (
                               <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
-                                {fmtVal(log.isp)}
+                                <TruncatedCell text={fmtVal(log.isp)} maxWidth={colW ?? 165} />
                               </td>
                             )
                           case 'mobile_operator':
                             return (
                               <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
-                                {fmtVal(log.mobileOperator)}
+                                <TruncatedCell text={fmtVal(log.mobileOperator)} maxWidth={colW ?? 140} />
                               </td>
                             )
                           case 'connection_type':
@@ -1033,8 +1071,8 @@ export function DashboardPage({
                             )
                           case 'verdict_reason':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap max-w-[200px] truncate">
-                                {log.verdictReason || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                <TruncatedCell text={log.verdictReason} maxWidth={colW ?? 190} />
                               </td>
                             )
                           case 'proxy':
@@ -1045,8 +1083,8 @@ export function DashboardPage({
                             )
                           case 'destination':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap max-w-[200px] truncate">
-                                {log.destination || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                <TruncatedCell text={log.destination} maxWidth={colW ?? 190} />
                               </td>
                             )
                           case 'conversion': {
@@ -1093,50 +1131,50 @@ export function DashboardPage({
                           }
                           case 'subid':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-300 whitespace-nowrap">
-                                {log.subId1 || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
+                                <CopyableText text={String(log.subId1 ?? '')} maxWidth={colW ?? 155} />
                               </td>
                             )
                           case 'sub_id_2':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
-                                {log.subId2 || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                <TruncatedCell text={log.subId2} maxWidth={colW ?? 140} mono />
                               </td>
                             )
                           case 'sub_id_3':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
-                                {log.subId3 || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                <TruncatedCell text={log.subId3} maxWidth={colW ?? 140} mono />
                               </td>
                             )
                           case 'sub_id_4':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
-                                {log.subId4 || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                <TruncatedCell text={log.subId4} maxWidth={colW ?? 140} mono />
                               </td>
                             )
                           case 'sub_id_5':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
-                                {log.subId5 || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                <TruncatedCell text={log.subId5} maxWidth={colW ?? 140} mono />
                               </td>
                             )
                           case 'keyword':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-slate-400 whitespace-nowrap">
-                                {log.keyword || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                <TruncatedCell text={log.keyword} maxWidth={colW ?? 150} mono />
                               </td>
                             )
                           case 'referer':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap max-w-[160px] truncate">
-                                {log.referer || '(пусто)'}
+                              <td key={col} className="py-2.5 px-3.5 text-slate-400 whitespace-nowrap">
+                                <TruncatedCell text={log.referer || '(пусто)'} maxWidth={colW ?? 165} />
                               </td>
                             )
                           case 'user_agent':
                             return (
-                              <td key={col} className="py-2.5 px-3.5 font-mono text-[11.5px] text-slate-400 whitespace-nowrap max-w-[220px] truncate">
-                                {log.userAgent || '—'}
+                              <td key={col} className="py-2.5 px-3.5 text-[11.5px] text-slate-400 whitespace-nowrap">
+                                <TruncatedCell text={log.userAgent} maxWidth={colW ?? 210} mono />
                               </td>
                             )
                           case 'latency':

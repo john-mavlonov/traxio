@@ -301,9 +301,58 @@ func detectBrowserVersion(r *http.Request, rawUA, browserName string) string {
 	return ""
 }
 
+func cleanRawDeviceModel(code string) string {
+	c := strings.TrimSpace(strings.Trim(code, `"'`))
+	if c == "" {
+		return ""
+	}
+	// Strip firmware build suffix like "SAMSUNG SM-A320FL/A320FLXXS9CTK2" or "SM-G991B Build/RP1A"
+	if idx := strings.Index(c, "/"); idx > 0 {
+		c = strings.TrimSpace(c[:idx])
+	}
+	if idx := strings.Index(strings.ToLower(c), " build"); idx > 0 {
+		c = strings.TrimSpace(c[:idx])
+	}
+	// Normalize ALL-CAPS brand prefixes
+	brandPrefixes := [][2]string{
+		{"samsung ", "Samsung "},
+		{"xiaomi ", "Xiaomi "},
+		{"redmi ", "Redmi "},
+		{"huawei ", "Huawei "},
+		{"honor ", "Honor "},
+		{"motorola ", "Motorola "},
+		{"lenovo ", "Lenovo "},
+		{"realme ", "Realme "},
+		{"oneplus ", "OnePlus "},
+		{"infinix ", "Infinix "},
+		{"tecno ", "Tecno "},
+		{"nokia ", "Nokia "},
+		{"sony ", "Sony "},
+		{"vivo ", "Vivo "},
+		{"oppo ", "OPPO "},
+		{"poco ", "POCO "},
+	}
+	low := strings.ToLower(c)
+	for _, bp := range brandPrefixes {
+		if strings.HasPrefix(low, bp[0]) {
+			c = bp[1] + strings.TrimSpace(c[len(bp[0]):])
+			break
+		}
+	}
+	return strings.TrimSpace(c)
+}
+
 func mapModelCode(code string) string {
-	c := strings.TrimSpace(code)
-	cl := strings.ToLower(c)
+	c := cleanRawDeviceModel(code)
+	if c == "" {
+		return UnknownValue
+	}
+	// If "Samsung SM-..." strip leading "Samsung " for SM- code lookup so we never produce "Samsung Samsung SM-..."
+	lookup := c
+	if strings.HasPrefix(strings.ToLower(lookup), "samsung sm-") {
+		lookup = strings.TrimSpace(lookup[len("samsung "):])
+	}
+	cl := strings.ToLower(lookup)
 	switch {
 	case strings.HasPrefix(cl, "sm-s93"):
 		return "Samsung Galaxy S25"
@@ -330,7 +379,7 @@ func mapModelCode(code string) string {
 	case strings.HasPrefix(cl, "sm-f7"):
 		return "Samsung Galaxy Z Flip"
 	case strings.HasPrefix(cl, "sm-"):
-		return "Samsung " + c
+		return "Samsung " + lookup
 	case strings.Contains(cl, "pixel 9"):
 		return "Google Pixel 9"
 	case strings.Contains(cl, "pixel 8"):
@@ -338,10 +387,16 @@ func mapModelCode(code string) string {
 	case strings.Contains(cl, "pixel 7"):
 		return "Google Pixel 7"
 	case strings.Contains(cl, "pixel"):
+		if strings.HasPrefix(cl, "google ") {
+			return c
+		}
 		return "Google " + c
 	case strings.Contains(cl, "poco"):
 		return c
 	case strings.Contains(cl, "redmi"):
+		if strings.HasPrefix(cl, "xiaomi ") {
+			return c
+		}
 		return "Xiaomi " + c
 	case strings.Contains(cl, "xiaomi"):
 		return c
@@ -362,6 +417,9 @@ func mapModelCode(code string) string {
 	case strings.Contains(cl, "oneplus"):
 		return c
 	case strings.Contains(cl, "moto"):
+		if strings.HasPrefix(cl, "motorola ") {
+			return c
+		}
 		return "Motorola " + c
 	}
 	return c

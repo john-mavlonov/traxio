@@ -12,6 +12,8 @@ import { DialogShell } from '../components/ui/DialogShell'
 import { buildTrackingUrl } from '../utils/url'
 import { KEITARO_STAT_COLUMNS, getKeitaroStatNumeric, renderKeitaroStatCell } from '../utils/keitaroColumns'
 import { api } from '../api/client'
+import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 
 interface CampaignsPageProps {
   campaigns: Campaign[]
@@ -38,6 +40,13 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [colsOpen, setColsOpen] = useState(false)
   const [costModalOpen, setCostModalOpen] = useState(false)
+  const campColWidths = useColumnWidths('traxio_colw_campaigns', {
+    name: 220,
+    group: 130,
+    link: 240,
+    domain: 170,
+    source: 150,
+  })
   const [costCampId, setCostCampId] = useState('')
   const [costAmount, setCostAmount] = useState('50')
   const [costSub1, setCostSub1] = useState('')
@@ -133,7 +142,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
         )
       }
       case 'source':
-        return <span className="text-slate-300 whitespace-nowrap">{c.source}</span>
+        return <TruncatedCell text={c.source} maxWidth={campColWidths.getWidth('source', 150)} className="text-slate-300" />
       case 'flows':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0D111A] border border-[#1E2638] text-[12px] font-mono text-slate-300">
@@ -204,29 +213,38 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                 <th
                   onClick={() => toggleSort('name')}
+                  style={{ width: `${campColWidths.getWidth('name', 220)}px`, maxWidth: `${campColWidths.getWidth('name', 220)}px` }}
                   className={`sticky left-0 z-10 bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
                     sortCol === 'name' ? 'text-white' : 'hover:text-slate-200'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1">
-                    <span>Кампания</span>
+                  <span className="inline-flex items-center gap-1 max-w-full">
+                    <span className="truncate">Кампания</span>
                     {sortCol === 'name' &&
                       (sortDir === 'desc' ? (
-                        <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                        <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />
                       ) : (
-                        <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                        <ArrowUp className="w-3 h-3 text-[#60A5FA] shrink-0" />
                       ))}
                   </span>
+                  <ColumnResizeHandle
+                    colId="name"
+                    currentWidth={campColWidths.getWidth('name', 220)}
+                    onResize={campColWidths.setWidth}
+                    onReset={campColWidths.resetWidth}
+                  />
                 </th>
                 {selectedCols.map((colId) => {
                   const col = colMap.get(colId)
                   if (!col) return null
                   const isSorted = sortCol === colId
+                  const w = campColWidths.getWidth(colId)
                   return (
                     <th
                       key={colId}
                       onClick={() => toggleSort(colId)}
-                      className={`py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
+                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      className={`relative py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
                         col.align === 'right'
                           ? 'text-right'
                           : col.align === 'center'
@@ -239,14 +257,20 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                           col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : ''
                         }`}
                       >
-                        <span>{col.label}</span>
+                        <span className="truncate">{col.label}</span>
                         {isSorted &&
                           (sortDir === 'desc' ? (
-                            <ArrowDown className="w-3 h-3 text-[#60A5FA]" />
+                            <ArrowDown className="w-3 h-3 text-[#60A5FA] shrink-0" />
                           ) : (
-                            <ArrowUp className="w-3 h-3 text-[#60A5FA]" />
+                            <ArrowUp className="w-3 h-3 text-[#60A5FA] shrink-0" />
                           ))}
                       </span>
+                      <ColumnResizeHandle
+                        colId={colId}
+                        currentWidth={w}
+                        onResize={campColWidths.setWidth}
+                        onReset={campColWidths.resetWidth}
+                      />
                     </th>
                   )
                 })}
@@ -291,9 +315,12 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                                 : 'bg-slate-500'
                           }`}
                         />
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-medium text-slate-100 group-hover:text-[#60A5FA] flex items-center gap-1.5">
-                            {c.name}
+                            <TruncatedCell
+                              text={c.name}
+                              maxWidth={Math.max(80, (campColWidths.getWidth('name', 220) ?? 220) - 70)}
+                            />
                             {hasCloak && (
                               <span
                                 title="Настроен перехватывающий поток клоакинга"

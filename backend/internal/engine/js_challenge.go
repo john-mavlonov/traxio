@@ -121,7 +121,9 @@ func (e *Engine) RegisterLPTelemetryToken(ev models.ClickEvent, offerLink string
 
 func evaluateJSTelemetry(ev *models.ClickEvent, payload JSTelemetryPayload) JSTelemetrySummary {
 	if m := strings.TrimSpace(payload.Model); m != "" {
-		ev.DeviceModel = m
+		if normalized := mapModelCode(m); normalized != "" && normalized != UnknownValue {
+			ev.DeviceModel = normalized
+		}
 	}
 	if pv := strings.TrimSpace(payload.PlatformVersion); pv != "" {
 		if ev.OS == "Windows" {

@@ -22,6 +22,8 @@ import {
   type ColumnDef,
 } from '../components/ui/ColumnsSelectorModal'
 import { CopyableText } from '../components/ui/CopyableText'
+import { TruncatedCell } from '../components/ui/TruncatedCell'
+import { ColumnResizeHandle, useColumnWidths } from '../hooks/useColumnWidths'
 import { RECENT_CLICKS_COLUMNS_OPTIONS } from '../data/dashboardCatalog'
 import { useHashTab } from '../hooks/useHashTab'
 import { formatLanguageName } from '../utils/languageNames'
@@ -94,13 +96,45 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
   const [liveConnected, setLiveConnected] = useState(false)
   const [colsOpen, setColsOpen] = useState(false)
   const [selectedCols, setSelectedCols] = useTableColumns('logs', DEFAULT_LOG_COLUMNS)
+  const logColWidths = useColumnWidths('traxio_colw_logs', {
+    event_id: 135,
+    campaign: 150,
+    flow: 160,
+    ip: 155,
+    region: 140,
+    city: 140,
+    device_model: 160,
+    isp: 165,
+    mobile_operator: 140,
+    verdict_reason: 190,
+    destination: 190,
+    subid: 155,
+    sub_id_2: 140,
+    sub_id_3: 140,
+    sub_id_4: 140,
+    sub_id_5: 140,
+    keyword: 150,
+    referer: 165,
+    user_agent: 210,
+  })
+  const convColWidths = useColumnWidths('traxio_colw_conversions', {
+    campaign: 160,
+    offer: 170,
+    subId1: 155,
+    clickId: 165,
+  })
+  const pbColWidths = useColumnWidths('traxio_colw_postbacks', {
+    clickId: 150,
+    url: 300,
+  })
 
   useEffect(() => {
     const onDrill = (e: Event) => {
-      const d = (e as CustomEvent<{ target: string; value: string }>).detail
-      if (d?.target === 'logs' && d.value) {
+      const d = (e as CustomEvent<{ target?: string; value?: string; query?: string }>).detail
+      const val = d?.value || d?.query
+      if (d?.target === 'logs' && val) {
         setViewMode('clicks')
-        setSearch(d.value)
+        setSearch(val)
       }
     }
     window.addEventListener('traxio:drilldown', onDrill)
@@ -185,11 +219,12 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
 
   const renderLogCell = (col: string, entry: any) => {
     const isAllowed = entry.verdict === 'allowed'
+    const colW = logColWidths.getWidth(col)
     switch (col) {
       case 'event_id':
         return (
           <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-            <CopyableText text={String(entry.id ?? '')} maxWidthClass="max-w-[140px]" />
+            <CopyableText text={String(entry.id ?? '')} maxWidth={colW ?? 135} />
           </td>
         )
       case 'datetime':
@@ -201,13 +236,13 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
       case 'campaign':
         return (
           <td key={col} className="py-2.5 px-3 font-medium text-slate-200 whitespace-nowrap">
-            {entry.campaign || '—'}
+            <TruncatedCell text={entry.campaign} maxWidth={colW ?? 150} />
           </td>
         )
       case 'flow':
         return (
-          <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap max-w-[180px] truncate">
-            {entry.stream || '—'}
+          <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+            <TruncatedCell text={entry.stream} maxWidth={colW ?? 160} />
           </td>
         )
       case 'os':
@@ -219,7 +254,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
       case 'os_version':
         return (
           <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-300 whitespace-nowrap">
-            {entry.osVersion || '—'}
+            <TruncatedCell text={entry.osVersion} maxWidth={colW ?? 110} mono />
           </td>
         )
       case 'browser':
@@ -231,13 +266,13 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
       case 'browser_version':
         return (
           <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-300 whitespace-nowrap">
-            {entry.browserVersion || '—'}
+            <TruncatedCell text={entry.browserVersion} maxWidth={colW ?? 120} mono />
           </td>
         )
       case 'ip':
         return (
           <td key={col} className="py-2.5 px-3 text-slate-200 whitespace-nowrap">
-            <CopyableText text={String(entry.ip ?? '')} maxWidthClass="max-w-[140px]" />
+            <CopyableText text={String(entry.ip ?? '')} compactIP maxWidth={colW ?? 155} />
           </td>
         )
       case 'country':
@@ -249,19 +284,19 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
       case 'region':
         return (
           <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-            {fmt(entry.region)}
+            <TruncatedCell text={fmt(entry.region)} maxWidth={colW ?? 140} />
           </td>
         )
       case 'city':
         return (
           <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-            {fmt(entry.city)}
+            <TruncatedCell text={fmt(entry.city)} maxWidth={colW ?? 140} />
           </td>
         )
       case 'language':
         return (
           <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
-            {formatLanguageName(entry.language)}
+            <TruncatedCell text={formatLanguageName(entry.language)} maxWidth={colW ?? 130} />
           </td>
         )
       case 'device_type':
@@ -273,19 +308,19 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
       case 'device_model':
         return (
           <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
-            {fmt(entry.deviceModel)}
+            <TruncatedCell text={fmt(entry.deviceModel)} maxWidth={colW ?? 160} />
           </td>
         )
       case 'isp':
         return (
-          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap max-w-[180px] truncate">
-            {fmt(entry.isp)}
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={fmt(entry.isp)} maxWidth={colW ?? 165} />
           </td>
         )
       case 'mobile_operator':
         return (
           <td key={col} className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
-            {fmt(entry.mobileOperator)}
+            <TruncatedCell text={fmt(entry.mobileOperator)} maxWidth={colW ?? 140} />
           </td>
         )
       case 'connection_type':
@@ -336,8 +371,8 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
         )
       case 'verdict_reason':
         return (
-          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap max-w-[200px] truncate">
-            {entry.verdictReason || '—'}
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.verdictReason} maxWidth={colW ?? 190} />
           </td>
         )
       case 'proxy':
@@ -348,8 +383,8 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
         )
       case 'destination':
         return (
-          <td key={col} className="py-2.5 px-3 text-slate-400 truncate max-w-[200px]">
-            {entry.destination || '—'}
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.destination} maxWidth={colW ?? 190} />
           </td>
         )
       case 'conversion': {
@@ -396,50 +431,50 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
       }
       case 'subid':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-[#93C5FD] whitespace-nowrap max-w-[140px] truncate">
-            {entry.subId1 || '—'}
+          <td key={col} className="py-2.5 px-3 text-[12px] text-[#93C5FD] whitespace-nowrap">
+            <CopyableText text={String(entry.subId1 ?? '')} maxWidth={colW ?? 155} />
           </td>
         )
       case 'sub_id_2':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
-            {entry.subId2 || '—'}
+          <td key={col} className="py-2.5 px-3 text-[12px] text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.subId2} maxWidth={colW ?? 140} mono />
           </td>
         )
       case 'sub_id_3':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
-            {entry.subId3 || '—'}
+          <td key={col} className="py-2.5 px-3 text-[12px] text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.subId3} maxWidth={colW ?? 140} mono />
           </td>
         )
       case 'sub_id_4':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
-            {entry.subId4 || '—'}
+          <td key={col} className="py-2.5 px-3 text-[12px] text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.subId4} maxWidth={colW ?? 140} mono />
           </td>
         )
       case 'sub_id_5':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
-            {entry.subId5 || '—'}
+          <td key={col} className="py-2.5 px-3 text-[12px] text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.subId5} maxWidth={colW ?? 140} mono />
           </td>
         )
       case 'keyword':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-[12px] text-slate-400 whitespace-nowrap">
-            {entry.keyword || '—'}
+          <td key={col} className="py-2.5 px-3 text-[12px] text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.keyword} maxWidth={colW ?? 150} mono />
           </td>
         )
       case 'referer':
         return (
-          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap max-w-[160px] truncate">
-            {entry.referer || '(пусто)'}
+          <td key={col} className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.referer || '(пусто)'} maxWidth={colW ?? 165} />
           </td>
         )
       case 'user_agent':
         return (
-          <td key={col} className="py-2.5 px-3 font-mono text-[11.5px] text-slate-400 whitespace-nowrap max-w-[220px] truncate">
-            {entry.userAgent || '—'}
+          <td key={col} className="py-2.5 px-3 text-[11.5px] text-slate-400 whitespace-nowrap">
+            <TruncatedCell text={entry.userAgent} maxWidth={colW ?? 210} mono />
           </td>
         )
       case 'latency':
@@ -624,13 +659,25 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                   <th className="py-3 px-4 whitespace-nowrap">Время</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Кампания</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Оффер</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Sub ID 1</th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('campaign', 160)}px` }}>
+                    <span className="block truncate">Кампания</span>
+                    <ColumnResizeHandle colId="campaign" currentWidth={convColWidths.getWidth('campaign', 160)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('offer', 170)}px` }}>
+                    <span className="block truncate">Оффер</span>
+                    <ColumnResizeHandle colId="offer" currentWidth={convColWidths.getWidth('offer', 170)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
+                  </th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('subId1', 155)}px` }}>
+                    <span className="block truncate">Sub ID 1</span>
+                    <ColumnResizeHandle colId="subId1" currentWidth={convColWidths.getWidth('subId1', 155)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
+                  </th>
                   <th className="py-3 px-3 whitespace-nowrap">Страна</th>
                   <th className="py-3 px-3 whitespace-nowrap">Статус</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Выплата</th>
-                  <th className="py-3 px-3 whitespace-nowrap">Click ID / TID</th>
+                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('clickId', 165)}px` }}>
+                    <span className="block truncate">Click ID / TID</span>
+                    <ColumnResizeHandle colId="clickId" currentWidth={convColWidths.getWidth('clickId', 165)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
+                  </th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Действия</th>
                 </tr>
               </thead>
@@ -658,9 +705,15 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                         }`}
                       >
                         <td className="py-2.5 px-4 font-mono text-slate-300 whitespace-nowrap">{cv.time}</td>
-                        <td className="py-2.5 px-3 text-slate-200 font-medium whitespace-nowrap">{cv.campaign || '—'}</td>
-                        <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">{cv.offer || '—'}</td>
-                        <td className="py-2.5 px-3 font-mono text-[#93C5FD] whitespace-nowrap">{cv.subId1 || '—'}</td>
+                        <td className="py-2.5 px-3 text-slate-200 font-medium whitespace-nowrap">
+                          <TruncatedCell text={cv.campaign} maxWidth={convColWidths.getWidth('campaign', 160)} />
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                          <TruncatedCell text={cv.offer} maxWidth={convColWidths.getWidth('offer', 170)} />
+                        </td>
+                        <td className="py-2.5 px-3 text-[#93C5FD] whitespace-nowrap">
+                          <TruncatedCell text={cv.subId1} maxWidth={convColWidths.getWidth('subId1', 155)} mono />
+                        </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           {cv.country ? <CountryBadge code={cv.country} /> : '—'}
                         </td>
@@ -744,7 +797,10 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                   <th className="py-3 px-3 whitespace-nowrap">Статус</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Выплата</th>
                   <th className="py-3 px-3 whitespace-nowrap">HTTP</th>
-                  <th className="py-3 px-4 whitespace-nowrap">URL / Детали</th>
+                  <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('url', 300)}px` }}>
+                    <span className="block truncate">URL / Детали</span>
+                    <ColumnResizeHandle colId="url" currentWidth={pbColWidths.getWidth('url', 300)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
+                  </th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Действия</th>
                 </tr>
               </thead>
@@ -782,7 +838,9 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                           {pb.httpCode}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-slate-400 truncate max-w-[320px]">{pb.url}</td>
+                      <td className="py-3 px-4 text-slate-400 whitespace-nowrap">
+                        <TruncatedCell text={pb.url} maxWidth={pbColWidths.getWidth('url', 300)} mono />
+                      </td>
                       <td className="py-3 px-3 text-right whitespace-nowrap">
                         <button
                           type="button"
@@ -853,14 +911,22 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                     {selectedCols.map((colId) => {
                       const col = colMap.get(colId)
                       if (!col) return null
+                      const w = logColWidths.getWidth(colId)
                       return (
                         <th
                           key={colId}
-                          className={`py-3 px-3 whitespace-nowrap ${
+                          style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                          className={`relative py-3 px-3 whitespace-nowrap select-none ${
                             col.align === 'right' ? 'text-right' : 'text-left'
                           }`}
                         >
-                          {col.label}
+                          <span className="block truncate">{col.label}</span>
+                          <ColumnResizeHandle
+                            colId={colId}
+                            currentWidth={w}
+                            onResize={logColWidths.setWidth}
+                            onReset={logColWidths.resetWidth}
+                          />
                         </th>
                       )
                     })}
