@@ -989,6 +989,28 @@ func (s *Server) handleSearchGeoDictionaries(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+func (s *Server) handleSearchDeviceDictionaries(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	db := s.engine.Detector().DeviceDB
+	if db == nil || db.Count() == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ready": false,
+			"items": []engine.DeviceOption{},
+		})
+		return
+	}
+	items := db.Search(query, limit)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ready": true,
+		"items": items,
+	})
+}
+
 /* ==================== 2FA TOTP & AUDIT LOGS (#27) ==================== */
 func (s *Server) handle2FAStatus(w http.ResponseWriter, r *http.Request) {
 	var enabled bool

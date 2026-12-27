@@ -164,6 +164,7 @@ func (s *Server) setupRoutes() {
 		api.Get("/dictionaries", s.handleListCustomDictionaries)
 		api.Get("/dictionaries/live", s.handleListLiveDictionaries)
 		api.Get("/dictionaries/geo", s.handleSearchGeoDictionaries)
+		api.Get("/dictionaries/devices", s.handleSearchDeviceDictionaries)
 		api.Post("/dictionaries/{key}", s.handleAddCustomDictionaryOption)
 
 		// Landings (including ZIP upload & safe preview)

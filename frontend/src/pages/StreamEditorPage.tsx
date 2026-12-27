@@ -1047,7 +1047,12 @@ export function StreamEditorPage({
                                     )
                                     return res.items || []
                                   }
-                                : undefined
+                                : filter.key === 'device_model'
+                                  ? async (q) => {
+                                      const res = await api.searchDeviceDictionary(q)
+                                      return res.items || []
+                                    }
+                                  : undefined
                             }
                           />
                         ) : (

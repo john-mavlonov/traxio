@@ -104,7 +104,7 @@ func evalSingleFilter(ctx context.Context, rdb *redis.Client, f models.StreamFil
 	case "device_type":
 		return matchList(d.DeviceType, f.Tags, f.Value)
 	case "device_model":
-		return matchList(d.DeviceModel, f.Tags, f.Value)
+		return matchDeviceModelList(d.DeviceModel, f.Tags, f.Value)
 	case "os":
 		return matchList(d.OS, f.Tags, f.Value)
 	case "os_version":
@@ -184,6 +184,52 @@ func matchGeoList(idx *GeoIndex, kind, actual string, tags []string, fallbackVal
 				return true
 			}
 		} else if strings.EqualFold(strings.TrimSpace(c), strings.TrimSpace(actual)) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchDeviceModelList matches device models smartly:
+// 1. Exact match (case-insensitive)
+// 2. SKU -> Marketing Name resolution via Google Play DeviceModelDB (so old filters like "SM-A065F" still match "Samsung Galaxy A06")
+// 3. Substring match for >= 3 chars (so "Samsung Galaxy A55" matches "Samsung Galaxy A55 5G")
+func matchDeviceModelList(actual string, tags []string, fallbackVal string) bool {
+	candidates := tags
+	if len(candidates) == 0 && strings.TrimSpace(fallbackVal) != "" {
+		for _, p := range strings.Split(fallbackVal, ",") {
+			if t := strings.TrimSpace(p); t != "" {
+				candidates = append(candidates, t)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return true
+	}
+	act := strings.ToLower(strings.TrimSpace(actual))
+	if act == "" || act == strings.ToLower(UnknownValue) {
+		for _, c := range candidates {
+			if strings.EqualFold(strings.TrimSpace(c), UnknownValue) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range candidates {
+		cl := strings.ToLower(strings.TrimSpace(c))
+		if cl == "" {
+			continue
+		}
+		if act == cl {
+			return true
+		}
+		if mapped := LookupGlobalDeviceModel(c); mapped != "" {
+			ml := strings.ToLower(strings.TrimSpace(mapped))
+			if act == ml || (len(ml) >= 3 && strings.Contains(act, ml)) {
+				return true
+			}
+		}
+		if len(cl) >= 3 && strings.Contains(act, cl) {
 			return true
 		}
 	}

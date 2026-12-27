@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,11 +20,25 @@ import (
 
 const googlePlayDevicesURL = "https://storage.googleapis.com/play_public/supported_devices.csv"
 
+type DeviceOption struct {
+	Value    string `json:"value"`
+	Label    string `json:"label"`
+	Sublabel string `json:"sublabel,omitempty"`
+}
+
+type deviceSearchEntry struct {
+	label     string
+	labelLow  string
+	skus      string // space-joined lowercase SKU codes for searching by SM-A065F, 2311DRK48G, etc.
+	sampleSKU string
+}
+
 // DeviceModelDB holds the official Google Play Supported Devices catalog (~40,000+ Android models)
 // in RAM for instant O(1) SKU -> Marketing Name resolution (e.g. SM-A065F -> Samsung Galaxy A06).
 type DeviceModelDB struct {
 	mu          sync.RWMutex
 	models      map[string]string
+	searchIndex []deviceSearchEntry
 	filePath    string
 	lastUpdated time.Time
 }
@@ -173,6 +188,7 @@ func (d *DeviceModelDB) Refresh(ctx context.Context) (int, error) {
 
 	d.mu.Lock()
 	d.models = parsed
+	d.searchIndex = buildDeviceSearchIndex(parsed)
 	d.lastUpdated = time.Now().UTC()
 	d.mu.Unlock()
 	return len(parsed), nil
@@ -189,8 +205,123 @@ func (d *DeviceModelDB) loadFromFile(path string) (int, error) {
 	}
 	d.mu.Lock()
 	d.models = parsed
+	d.searchIndex = buildDeviceSearchIndex(parsed)
 	d.mu.Unlock()
 	return len(parsed), nil
+}
+
+var builtinNonAndroidModels = []DeviceOption{
+	{Value: "iPhone", Label: "iPhone", Sublabel: "Apple iOS"},
+	{Value: "iPad", Label: "iPad", Sublabel: "Apple iPadOS"},
+	{Value: "Mac", Label: "Mac", Sublabel: "Apple macOS"},
+	{Value: "Windows PC", Label: "Windows PC", Sublabel: "Desktop"},
+	{Value: "Linux PC", Label: "Linux PC", Sublabel: "Desktop"},
+	{Value: "Chromebook", Label: "Chromebook", Sublabel: "ChromeOS"},
+}
+
+func buildDeviceSearchIndex(models map[string]string) []deviceSearchEntry {
+	byLabel := make(map[string][]string, len(models)/2)
+	for sku, label := range models {
+		if label == "" {
+			continue
+		}
+		byLabel[label] = append(byLabel[label], sku)
+	}
+	idx := make([]deviceSearchEntry, 0, len(byLabel))
+	for label, skus := range byLabel {
+		sort.Strings(skus)
+		sample := ""
+		if len(skus) > 0 {
+			sample = strings.ToUpper(skus[0])
+		}
+		idx = append(idx, deviceSearchEntry{
+			label:     label,
+			labelLow:  strings.ToLower(label),
+			skus:      strings.Join(skus, " "),
+			sampleSKU: sample,
+		})
+	}
+	sort.Slice(idx, func(i, j int) bool {
+		return idx[i].labelLow < idx[j].labelLow
+	})
+	return idx
+}
+
+// Search finds matching device models by marketing name OR factory SKU code (e.g. "Galaxy A06" or "SM-A065F").
+func (d *DeviceModelDB) Search(query string, limit int) []DeviceOption {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := make([]DeviceOption, 0, limit)
+	seen := make(map[string]struct{}, limit)
+
+	// Include Apple / PC essentials first if they match
+	for _, b := range builtinNonAndroidModels {
+		if q == "" || strings.Contains(strings.ToLower(b.Label), q) || strings.Contains(strings.ToLower(b.Sublabel), q) {
+			out = append(out, b)
+			seen[strings.ToLower(b.Value)] = struct{}{}
+		}
+	}
+
+	d.mu.RLock()
+	idx := d.searchIndex
+	d.mu.RUnlock()
+
+	if q == "" {
+		// Return popular brands/models sample when query is empty
+		for _, ent := range idx {
+			if len(out) >= limit {
+				break
+			}
+			if _, ok := seen[ent.labelLow]; ok {
+				continue
+			}
+			seen[ent.labelLow] = struct{}{}
+			out = append(out, DeviceOption{
+				Value:    ent.label,
+				Label:    ent.label,
+				Sublabel: ent.sampleSKU,
+			})
+		}
+		return out
+	}
+
+	// Pass 1: prefix matches on marketing name
+	for _, ent := range idx {
+		if len(out) >= limit {
+			return out
+		}
+		if strings.HasPrefix(ent.labelLow, q) {
+			if _, ok := seen[ent.labelLow]; ok {
+				continue
+			}
+			seen[ent.labelLow] = struct{}{}
+			out = append(out, DeviceOption{
+				Value:    ent.label,
+				Label:    ent.label,
+				Sublabel: ent.sampleSKU,
+			})
+		}
+	}
+	// Pass 2: substring matches on marketing name OR factory SKU code
+	for _, ent := range idx {
+		if len(out) >= limit {
+			return out
+		}
+		if strings.Contains(ent.labelLow, q) || strings.Contains(ent.skus, q) {
+			if _, ok := seen[ent.labelLow]; ok {
+				continue
+			}
+			seen[ent.labelLow] = struct{}{}
+			out = append(out, DeviceOption{
+				Value:    ent.label,
+				Label:    ent.label,
+				Sublabel: ent.sampleSKU,
+			})
+		}
+	}
+	return out
 }
 
 // decodeUTF16LEIfNeeded converts Google Play's UTF-16LE (BOM 0xFF 0xFE) CSV into UTF-8.

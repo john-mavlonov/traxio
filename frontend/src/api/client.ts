@@ -253,6 +253,13 @@ export const api = {
       items: { value: string; label: string; sublabel?: string; country?: string }[]
     }>(`/api/dictionaries/geo?${qs.toString()}`)
   },
+  searchDeviceDictionary: (q: string) => {
+    const qs = new URLSearchParams({ q })
+    return request<{
+      ready: boolean
+      items: { value: string; label: string; sublabel?: string }[]
+    }>(`/api/dictionaries/devices?${qs.toString()}`)
+  },
   addDictionaryOption: (filterKey: string, label: string, value: string) =>
     request<{ id: string; filterKey: string; label: string; value: string }>(`/api/dictionaries/${filterKey}`, {
       method: 'POST',

@@ -717,7 +717,7 @@ export function ReportsPage({
                           setFilters((prev) => prev.map((x) => (x.id === f.id ? { ...x, value } : x)))
                         }
                       />
-                    ) : getFieldOptions(f.field).length > 0 || f.field === 'Регион' || f.field === 'Город' ? (
+                    ) : getFieldOptions(f.field).length > 0 || f.field === 'Регион' || f.field === 'Город' || f.field === 'Модель телефона' ? (
                       <HybridCombobox
                         value={f.value}
                         options={getFieldOptions(f.field)}
@@ -734,7 +734,12 @@ export function ReportsPage({
                                 )
                                 return res.items || []
                               }
-                            : undefined
+                            : f.field === 'Модель телефона'
+                              ? async (q) => {
+                                  const res = await api.searchDeviceDictionary(q)
+                                  return res.items || []
+                                }
+                              : undefined
                         }
                         placeholder={
                           f.field === 'Регион' || f.field === 'Город'
