@@ -66,6 +66,8 @@ type JSTelemetryPayload struct {
 	AutomationFlags    []string `json:"automationFlags"`
 	Fingerprint        string   `json:"fingerprint"`
 	ElapsedMs          int      `json:"elapsedMs"`
+	IsBrave            bool     `json:"isBrave"`
+	IsTelegram         bool     `json:"isTelegram"`
 }
 
 type JSTelemetrySummary struct {
@@ -158,8 +160,13 @@ func isHardOSConflict(uaOS, hintOS string) bool {
 	if (uaOS == "Linux" && hintOS == "Android") || (uaOS == "Android" && hintOS == "Linux") {
 		return false
 	}
-	// Allow iOS <-> macOS because iPadOS Safari Desktop mode sends macOS UA
-	if (uaOS == "macOS" && hintOS == "iOS") || (uaOS == "iOS" && hintOS == "macOS") {
+	// Allow Android-based forks (HyperOS, Fire OS, HarmonyOS) <-> Android
+	if (uaOS == "HyperOS" || uaOS == "Fire OS" || uaOS == "HarmonyOS") && (hintOS == "Android" || hintOS == "Linux") {
+		return false
+	}
+	// Allow iOS / iPadOS <-> macOS because iPadOS Safari Desktop mode sends macOS UA
+	if (uaOS == "macOS" && (hintOS == "iOS" || hintOS == "iPadOS")) ||
+		((uaOS == "iOS" || uaOS == "iPadOS") && (hintOS == "macOS" || hintOS == "iOS" || hintOS == "iPadOS")) {
 		return false
 	}
 	return true
@@ -234,6 +241,17 @@ func evaluateJSTelemetry(ev *models.ClickEvent, payload JSTelemetryPayload) JSTe
 	}
 	if bv := strings.TrimSpace(payload.BrowserFullVersion); bv != "" {
 		ev.BrowserVersion = bv
+	}
+	if payload.IsTelegram {
+		ev.Browser = "Telegram WebView"
+	} else if payload.IsBrave && (ev.Browser == "" || ev.Browser == UnknownValue || ev.Browser == "Chrome") {
+		ev.Browser = "Brave"
+	}
+	// Detect modern iPadOS Safari (which disguises itself as macOS Macintosh, but has multi-touch > 1)
+	if ev.OS == "macOS" && payload.MaxTouchPoints > 1 {
+		ev.OS = "iPadOS"
+		ev.DeviceType = "Планшеты"
+		ev.DeviceModel = "iPad"
 	}
 
 	if payload.Webdriver {
@@ -320,6 +338,7 @@ func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayloa
 			ALTER TABLE traxio.clicks
 			UPDATE
 				os = ?,
+				browser = ?,
 				device_type = ?,
 				device_model = ?,
 				os_version = ?,
@@ -331,6 +350,7 @@ func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayloa
 			WHERE click_id = ?
 		`,
 			updated.OS,
+			updated.Browser,
 			updated.DeviceType,
 			updated.DeviceModel,
 			updated.OSVersion,
@@ -648,6 +668,10 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
   }catch(e){}
   var tz='';
   try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){}
+  var isBrave=false;
+  try{if(navigator.brave&&typeof navigator.brave.isBrave==='function'){isBrave=Boolean(await Promise.race([navigator.brave.isBrave(),new Promise(function(r){setTimeout(function(){r(false)},80)})]));}}catch(e){}
+  var isTelegram=false;
+  try{isTelegram=Boolean(window.TelegramWebviewProxy||window.TelegramWebview||(window.Telegram&&window.Telegram.WebApp));}catch(e){}
   var payload={
     token:token,
     model:hi.model,
@@ -669,7 +693,9 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
     webdriver:Boolean(navigator.webdriver),
     automationFlags:getAutoFlags(),
     fingerprint:getFP(),
-    elapsedMs:Math.round(performance.now()-t0)
+    elapsedMs:Math.round(performance.now()-t0),
+    isBrave:isBrave,
+    isTelegram:isTelegram
   };
   async function sendVerify(timeoutMs){
     var ac=typeof AbortController!=='undefined'?new AbortController():null;

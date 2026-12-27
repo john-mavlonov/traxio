@@ -232,6 +232,15 @@ func matchDeviceModelList(actual string, tags []string, fallbackVal string) bool
 		if len(cl) >= 3 && strings.Contains(act, cl) {
 			return true
 		}
+		// Support slash-separated aliases like "Xiaomi / Redmi"
+		if strings.Contains(cl, "/") {
+			for _, sub := range strings.Split(cl, "/") {
+				sub = strings.TrimSpace(sub)
+				if len(sub) >= 3 && strings.Contains(act, sub) {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }
@@ -539,13 +548,14 @@ func matchHTTPHeaderRules(headers http.Header, raw string) bool {
 	return !hasValidRule
 }
 
-// matchVersionRule supports numeric comparisons (>= 14, > 16.5, <= 13, < 15)
+// matchVersionRule supports accurate component-wise version comparisons
+// (>= 14, > 17.9, <= 17.5.2, < 15.1.0) so 17.10 > 17.9 and 17.5.2 > 17.5.1,
 // as well as wildcard/regex patterns (17.*, 14).
 func matchVersionRule(actualVer, raw string) bool {
 	if strings.TrimSpace(raw) == "" {
 		return true
 	}
-	actualNum, hasActual := parseVersionFloat(actualVer)
+	actualParts, hasActual := parseVersionParts(actualVer)
 	parts := strings.FieldsFunc(raw, func(r rune) bool {
 		return r == '\n' || r == '\r' || r == ','
 	})
@@ -557,25 +567,26 @@ func matchVersionRule(actualVer, raw string) bool {
 		for _, op := range []string{">=", "<=", ">", "<"} {
 			if strings.HasPrefix(token, op) {
 				targetStr := strings.TrimSpace(strings.TrimPrefix(token, op))
-				targetNum, ok := parseVersionFloat(targetStr)
+				targetParts, ok := parseVersionParts(targetStr)
 				if !ok || !hasActual {
 					goto nextToken
 				}
+				cmp := compareVersionParts(actualParts, targetParts)
 				switch op {
 				case ">=":
-					if actualNum >= targetNum {
+					if cmp >= 0 {
 						return true
 					}
 				case "<=":
-					if actualNum <= targetNum {
+					if cmp <= 0 {
 						return true
 					}
 				case ">":
-					if actualNum > targetNum {
+					if cmp > 0 {
 						return true
 					}
 				case "<":
-					if actualNum < targetNum {
+					if cmp < 0 {
 						return true
 					}
 				}
@@ -590,22 +601,54 @@ func matchVersionRule(actualVer, raw string) bool {
 	return false
 }
 
-func parseVersionFloat(s string) (float64, bool) {
+func parseVersionParts(s string) ([]int, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return 0, false
+		return nil, false
 	}
-	// Handle "10/11" -> 10, "17.5.1" -> 17.5
+	// Handle "10/11" -> "10", "17_5_1" -> "17.5.1"
 	if idx := strings.Index(s, "/"); idx > 0 {
 		s = s[:idx]
 	}
-	dots := strings.Split(s, ".")
-	if len(dots) >= 2 {
-		s = dots[0] + "." + dots[1]
+	s = strings.ReplaceAll(s, "_", ".")
+	rawParts := strings.Split(s, ".")
+	out := make([]int, 0, len(rawParts))
+	for _, rp := range rawParts {
+		rp = strings.TrimSpace(rp)
+		if rp == "" {
+			continue
+		}
+		n, err := strconv.Atoi(rp)
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, n)
 	}
-	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, false
+	if len(out) == 0 {
+		return nil, false
 	}
-	return v, true
+	return out, true
+}
+
+func compareVersionParts(a, b []int) int {
+	maxLen := len(a)
+	if len(b) > maxLen {
+		maxLen = len(b)
+	}
+	for i := 0; i < maxLen; i++ {
+		av, bv := 0, 0
+		if i < len(a) {
+			av = a[i]
+		}
+		if i < len(b) {
+			bv = b[i]
+		}
+		if av < bv {
+			return -1
+		}
+		if av > bv {
+			return 1
+		}
+	}
+	return 0
 }

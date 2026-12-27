@@ -10,6 +10,11 @@ import {
   Globe,
   GlobeLock,
   AppWindow,
+  Tv,
+  Watch,
+  Satellite,
+  Building2,
+  Gamepad2,
 } from 'lucide-react'
 import { BRAND_LOGOS_READY } from './brandLogos'
 void BRAND_LOGOS_READY
@@ -89,6 +94,15 @@ export function OSIcon({ value }: { value?: string | null }) {
   } else if (v.includes('linux')) {
     boxCls = 'bg-[#1A1710] border-[#3B321C]'
     icon = <Icon icon="logos:linux-tux" width={14} height={15} />
+  } else if (v.includes('playstation') || v.includes('xbox')) {
+    boxCls = 'bg-[#12162A] border-[#263264]'
+    icon = <Gamepad2 className="w-3.5 h-3.5 text-indigo-300" />
+  } else if (v.includes('tizen') || v.includes('webos')) {
+    boxCls = 'bg-[#0F1B24] border-[#1F3A4D]'
+    icon = <Tv className="w-3.5 h-3.5 text-sky-300" />
+  } else if (v.includes('harmony') || v.includes('hyperos') || v.includes('fire os') || v.includes('kaios')) {
+    boxCls = 'bg-[#1A1526] border-[#352852]'
+    icon = <Smartphone className="w-3.5 h-3.5 text-violet-300" />
   } else {
     icon = <Monitor className="w-3.5 h-3.5 text-slate-300" />
   }
@@ -159,6 +173,27 @@ export function BrowserIcon({ value }: { value?: string | null }) {
   } else if (v.includes('yandex')) {
     boxCls = 'bg-[#1F1215] border-[#4A1D24]'
     icon = <span className="font-bold text-[11px] text-[#F87171] leading-none">Я</span>
+  } else if (v.includes('snapchat')) {
+    boxCls = 'bg-[#221F0E] border-[#4D441A]'
+    icon = <span className="font-bold text-[10px] text-[#FACC15] leading-none">SC</span>
+  } else if (v.includes('wechat')) {
+    boxCls = 'bg-[#0D1E15] border-[#1B472E]'
+    icon = <span className="font-bold text-[10px] text-[#4ADE80] leading-none">WC</span>
+  } else if (v.includes('line')) {
+    boxCls = 'bg-[#0D1F14] border-[#194A2A]'
+    icon = <span className="font-bold text-[10px] text-[#22C55E] leading-none">LN</span>
+  } else if (v.includes('duckduckgo')) {
+    boxCls = 'bg-[#211511] border-[#4A281D]'
+    icon = <span className="font-bold text-[10px] text-[#FB923C] leading-none">DD</span>
+  } else if (v.includes('uc browser')) {
+    boxCls = 'bg-[#211710] border-[#4D321C]'
+    icon = <span className="font-bold text-[10px] text-[#F59E0B] leading-none">UC</span>
+  } else if (v.includes('mi browser')) {
+    boxCls = 'bg-[#221610] border-[#4D2D1B]'
+    icon = <span className="font-bold text-[10px] text-[#FB923C] leading-none">Mi</span>
+  } else if (v.includes('huawei')) {
+    boxCls = 'bg-[#211216] border-[#4C1E2B]'
+    icon = <span className="font-bold text-[10px] text-[#F43F5E] leading-none">HW</span>
   } else {
     icon = <Globe className="w-3.5 h-3.5 text-slate-300" />
   }
@@ -195,6 +230,24 @@ export function DeviceIcon({ value }: { value?: string | null }) {
       <Tooltip content={raw}>
         <span className="inline-flex items-center justify-center w-6.5 h-6 rounded-md bg-[#38BDF8]/10 border border-[#38BDF8]/25 text-[#7DD3FC]">
           <Tablet className="w-3.5 h-3.5" />
+        </span>
+      </Tooltip>
+    )
+  }
+  if (v.includes('tv') || v.includes('консоль')) {
+    return (
+      <Tooltip content={raw}>
+        <span className="inline-flex items-center justify-center w-6.5 h-6 rounded-md bg-[#6366F1]/10 border border-[#6366F1]/25 text-[#A5B4FC]">
+          <Tv className="w-3.5 h-3.5" />
+        </span>
+      </Tooltip>
+    )
+  }
+  if (v.includes('носим') || v.includes('wear') || v.includes('watch')) {
+    return (
+      <Tooltip content={raw}>
+        <span className="inline-flex items-center justify-center w-6.5 h-6 rounded-md bg-[#EC4899]/10 border border-[#EC4899]/25 text-[#F9A8D4]">
+          <Watch className="w-3.5 h-3.5" />
         </span>
       </Tooltip>
     )
@@ -239,6 +292,26 @@ export function ConnectionIcon({ value }: { value?: string | null }) {
       <Tooltip content={raw}>
         <span className="inline-flex items-center justify-center w-6.5 h-6 rounded-md bg-[#A855F7]/12 border border-[#A855F7]/30 text-[#C084FC]">
           <GlobeLock className="w-3.5 h-3.5" />
+        </span>
+      </Tooltip>
+    )
+  }
+
+  if (v.includes('спутник') || v.includes('satellite') || v.includes('starlink')) {
+    return (
+      <Tooltip content={raw}>
+        <span className="inline-flex items-center justify-center w-6.5 h-6 rounded-md bg-[#06B6D4]/12 border border-[#06B6D4]/30 text-[#22D3EE]">
+          <Satellite className="w-3.5 h-3.5" />
+        </span>
+      </Tooltip>
+    )
+  }
+
+  if (v.includes('корпорат') || v.includes('corporate') || v.includes('офис')) {
+    return (
+      <Tooltip content={raw}>
+        <span className="inline-flex items-center justify-center w-6.5 h-6 rounded-md bg-[#8B5CF6]/12 border border-[#8B5CF6]/30 text-[#C4B5FD]">
+          <Building2 className="w-3.5 h-3.5" />
         </span>
       </Tooltip>
     )

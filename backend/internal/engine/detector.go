@@ -95,7 +95,7 @@ var botUASignatures = []string{
 	"facebookexternalhit", "facebot", "meta-externalagent", "meta-externalfetcher",
 	"adsbot-google", "googlebot", "google-inspectiontool", "bingbot", "bingpreview",
 	"yandex", "baiduspider", "duckduckbot", "applebot", "linkedinbot", "twitterbot",
-	"whatsapp", "telegrambot", "discordbot", "slackbot", "snapchat", "pinterest",
+	"whatsapp", "telegrambot", "discordbot", "slackbot", "snapchatads", "snap url preview", "pinterest",
 	"bytespider", "headlesschrome", "phantomjs", "selenium", "webdriver",
 	"playwright", "puppeteer", "curl/", "wget/", "python-requests", "python-urllib",
 	"aiohttp", "go-http-client", "okhttp", "axios/", "node-fetch", "undici",
@@ -131,6 +131,21 @@ var datacenterISPKeywords = []string{
 var spyToolSignatures = []string{
 	"adheart", "adspy", "pipiads", "poweradspy", "bigspy", "anstrex",
 	"spyover", "dropispy", "adplexity", "minea", "socialadscout", "publer",
+}
+
+var satelliteISPKeywords = []string{
+	"starlink", "spacex", "viasat", "hughesnet", "hughes network",
+	"iridium", "inmarsat", "oneweb", "eutelsat", "o3b", "intelsat",
+	"ses astra", "telesat", "globalstar", "thuraya",
+}
+
+var corporateISPKeywords = []string{
+	"university", "college", "institute", "academy", "school district",
+	"hospital", "medical center", "government", "ministry", "federal",
+	"municipality", "city of ", "state of ", "department of ",
+	"banking", "credit union", "financial", "insurance",
+	"corporation", "enterprise", "airlines", "railways",
+	"университет", "институт", "академия", "министерство", "банк",
 }
 
 func NewDetector(cityPath, asnPath string) *Detector {
@@ -447,7 +462,7 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 				if op := detectMobileOperator(asn.AutonomousSystemOrganization); op != "" {
 					ctx.MobileOperator = op
 					if ctx.ConnectionType == UnknownValue {
-						ctx.ConnectionType = "Мобильный интернет"
+						ctx.ConnectionType = "Мобильный (4G/5G)"
 					}
 				}
 			}
@@ -497,6 +512,24 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		}
 	}
 
+	// Satellite & Corporate ISP classification (when not datacenter/mobile)
+	if ctx.ISP != UnknownValue && ctx.ConnectionType == UnknownValue {
+		for _, kw := range satelliteISPKeywords {
+			if strings.Contains(ispLower, kw) {
+				ctx.ConnectionType = "Спутниковый"
+				break
+			}
+		}
+	}
+	if ctx.ISP != UnknownValue && ctx.ConnectionType == UnknownValue {
+		for _, kw := range corporateISPKeywords {
+			if strings.Contains(ispLower, kw) {
+				ctx.ConnectionType = "Корпоративный"
+				break
+			}
+		}
+	}
+
 	// Default connection type for residential / broadband ISP
 	if ctx.ISP != UnknownValue && ctx.ConnectionType == UnknownValue {
 		ctx.ConnectionType = "Wi-Fi / Кабель"
@@ -525,7 +558,7 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 			}
 		}
 		ctx.OSVersion = detectOSVersion(r, ua, ctx.OS)
-		ctx.Browser = detectBrowser(uaLower)
+		ctx.Browser = detectBrowser(uaLower, strings.ToLower(r.Header.Get("Sec-CH-UA")), strings.ToLower(ctx.XRequestedWith), strings.ToLower(ref))
 		ctx.BrowserVersion = detectBrowserVersion(r, ua, ctx.Browser)
 		ctx.DeviceType = detectDeviceType(uaLower, ctx.OS)
 		if ctx.DeviceType == UnknownValue {
@@ -665,8 +698,29 @@ func detectOS(ua string) string {
 	switch {
 	case strings.Contains(ua, "harmonyos"):
 		return "HarmonyOS"
-	case strings.Contains(ua, "iphone") || strings.Contains(ua, "ipad") || strings.Contains(ua, "ipod") || strings.Contains(ua, "cpu os"):
+	case strings.Contains(ua, "hyperos"):
+		return "HyperOS"
+	case strings.Contains(ua, "ipad"):
+		return "iPadOS"
+	case strings.Contains(ua, "iphone") || strings.Contains(ua, "ipod") || strings.Contains(ua, "cpu os"):
 		return "iOS"
+	case strings.Contains(ua, "playstation"):
+		return "PlayStation OS"
+	case strings.Contains(ua, "xbox"):
+		return "Xbox OS"
+	case strings.Contains(ua, "tizen"):
+		return "Tizen"
+	case strings.Contains(ua, "web0s") || strings.Contains(ua, "webos"):
+		return "WebOS"
+	case strings.Contains(ua, "kaios"):
+		return "KaiOS"
+	case strings.Contains(ua, "silk/") || strings.Contains(ua, "fire os") || strings.Contains(ua, "fireos") ||
+		(strings.Contains(ua, "android") && (strings.Contains(ua, "kftt") || strings.Contains(ua, "kfjwi") ||
+			strings.Contains(ua, "kfap") || strings.Contains(ua, "kfas") || strings.Contains(ua, "kfma") ||
+			strings.Contains(ua, "kfmu") || strings.Contains(ua, "kfon") || strings.Contains(ua, "kftr") ||
+			strings.Contains(ua, "aftb") || strings.Contains(ua, "aftm") || strings.Contains(ua, "afts") ||
+			strings.Contains(ua, "aftt") || strings.Contains(ua, "aftn") || strings.Contains(ua, "aftmm") || strings.Contains(ua, "aftss"))):
+		return "Fire OS"
 	case strings.Contains(ua, "android"):
 		return "Android"
 	case strings.Contains(ua, "windows"):
@@ -682,7 +736,7 @@ func detectOS(ua string) string {
 	}
 }
 
-func detectBrowser(ua string) string {
+func detectBrowser(ua, secCHUA, xrw, ref string) string {
 	switch {
 	case strings.Contains(ua, "fban") || strings.Contains(ua, "fbav") || strings.Contains(ua, "fb_iab"):
 		return "Facebook WebView"
@@ -690,6 +744,29 @@ func detectBrowser(ua string) string {
 		return "Instagram WebView"
 	case strings.Contains(ua, "musical_ly") || strings.Contains(ua, "bytedancewebview") || strings.Contains(ua, "tiktok"):
 		return "TikTok WebView"
+	case strings.Contains(ua, "telegram-android/") || strings.Contains(xrw, "org.telegram.messenger") ||
+		strings.Contains(ref, "://t.me/") || strings.Contains(ref, "://web.telegram.org"):
+		return "Telegram WebView"
+	case strings.Contains(ua, "snapchat/") || strings.Contains(xrw, "com.snapchat.android"):
+		return "Snapchat WebView"
+	case strings.Contains(ua, "micromessenger") || strings.Contains(xrw, "com.tencent.mm"):
+		return "WeChat WebView"
+	case strings.Contains(ua, " line/") || strings.HasPrefix(ua, "line/") || strings.Contains(xrw, "jp.naver.line.android"):
+		return "Line WebView"
+	case strings.Contains(ua, "opera mini"):
+		return "Opera Mini"
+	case strings.Contains(ua, "ucbrowser") || strings.Contains(ua, "ucweb") || strings.Contains(ua, "uc browser"):
+		return "UC Browser"
+	case strings.Contains(ua, "miuibrowser"):
+		return "Mi Browser"
+	case strings.Contains(ua, "huaweibrowser") || strings.Contains(ua, "hbpc/"):
+		return "Huawei Browser"
+	case strings.Contains(ua, "duckduckgo/") || strings.Contains(ua, " ddg/"):
+		return "DuckDuckGo"
+	case strings.Contains(ua, "vivaldi/") || strings.Contains(secCHUA, "vivaldi"):
+		return "Vivaldi"
+	case strings.Contains(ua, "brave/") || strings.Contains(secCHUA, "brave"):
+		return "Brave"
 	case strings.Contains(ua, "samsungbrowser"):
 		return "Samsung Internet"
 	case strings.Contains(ua, "edg/") || strings.Contains(ua, "edga") || strings.Contains(ua, "edgios"):
@@ -711,11 +788,26 @@ func detectBrowser(ua string) string {
 
 func detectDeviceType(ua, os string) string {
 	switch {
-	case strings.Contains(ua, "smart-tv") || strings.Contains(ua, "smarttv") || strings.Contains(ua, "appletv") || strings.Contains(ua, "crkey"):
+	case strings.Contains(ua, "watchos") || strings.Contains(ua, "apple watch") ||
+		strings.Contains(ua, "wear os") || strings.Contains(ua, "android wear") ||
+		strings.Contains(ua, "galaxy watch") || strings.Contains(ua, "sm-r8") || strings.Contains(ua, "sm-r9") ||
+		(os == "Tizen" && strings.Contains(ua, "watch")):
+		return "Носимые"
+	case strings.Contains(ua, "smart-tv") || strings.Contains(ua, "smarttv") ||
+		strings.Contains(ua, "appletv") || strings.Contains(ua, "crkey") ||
+		strings.Contains(ua, "hbbtv") || strings.Contains(ua, "netcast") ||
+		strings.Contains(ua, "bravia") || strings.Contains(ua, "viera") ||
+		strings.Contains(ua, "roku") || strings.Contains(ua, "android tv") || strings.Contains(ua, "googletv") ||
+		strings.Contains(ua, "aftb") || strings.Contains(ua, "aftm") || strings.Contains(ua, "afts") ||
+		strings.Contains(ua, "aftt") || strings.Contains(ua, "aftn") || strings.Contains(ua, "aftmm") || strings.Contains(ua, "aftss") ||
+		os == "Tizen" || os == "WebOS" || os == "PlayStation OS" || os == "Xbox OS":
 		return "Smart TV"
-	case strings.Contains(ua, "ipad") || strings.Contains(ua, "tablet") || (strings.Contains(ua, "android") && !strings.Contains(ua, "mobile")):
+	case os == "iPadOS" || strings.Contains(ua, "ipad") || strings.Contains(ua, "tablet") ||
+		(os == "Fire OS" && !strings.Contains(ua, "mobile")) ||
+		(strings.Contains(ua, "android") && !strings.Contains(ua, "mobile")):
 		return "Планшеты"
-	case strings.Contains(ua, "mobile") || strings.Contains(ua, "iphone") || strings.Contains(ua, "ipod") || os == "Android" || os == "iOS":
+	case strings.Contains(ua, "mobile") || strings.Contains(ua, "iphone") || strings.Contains(ua, "ipod") ||
+		os == "Android" || os == "iOS" || os == "HarmonyOS" || os == "HyperOS" || os == "KaiOS" || os == "Fire OS":
 		return "Мобильные"
 	case os == "Windows" || os == "macOS" || os == "Linux" || os == "ChromeOS":
 		return "Десктоп"

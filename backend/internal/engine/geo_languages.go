@@ -204,8 +204,22 @@ var (
 	reFirefoxVer    = regexp.MustCompile(`(?i)(?:Firefox|FxiOS)/([0-9]+(?:\.[0-9]+){1,3})`)
 	reEdgeVer       = regexp.MustCompile(`(?i)(?:Edg|EdgA|EdgiOS)/([0-9]+(?:\.[0-9]+){1,3})`)
 	reOperaVer      = regexp.MustCompile(`(?i)(?:OPR|Opera)/([0-9]+(?:\.[0-9]+){1,3})`)
+	reOperaMiniVer  = regexp.MustCompile(`(?i)Opera\s+Mini/([0-9]+(?:\.[0-9]+){1,3})`)
 	reYandexVer     = regexp.MustCompile(`(?i)YaBrowser/([0-9]+(?:\.[0-9]+){1,3})`)
 	reSamsungVer    = regexp.MustCompile(`(?i)SamsungBrowser/([0-9]+(?:\.[0-9]+){1,3})`)
+	reUCVer         = regexp.MustCompile(`(?i)(?:UCBrowser|UCWEB)/([0-9]+(?:\.[0-9]+){1,3})`)
+	reMiVer         = regexp.MustCompile(`(?i)MiuiBrowser/([0-9]+(?:\.[0-9]+){1,3})`)
+	reHuaweiVer     = regexp.MustCompile(`(?i)HuaweiBrowser/([0-9]+(?:\.[0-9]+){1,3})`)
+	reDDGVer        = regexp.MustCompile(`(?i)(?:DuckDuckGo|Ddg)/([0-9]+(?:\.[0-9]+){0,3})`)
+	reVivaldiVer    = regexp.MustCompile(`(?i)Vivaldi/([0-9]+(?:\.[0-9]+){1,3})`)
+	reBraveVer      = regexp.MustCompile(`(?i)Brave/([0-9]+(?:\.[0-9]+){1,3})`)
+	reSnapchatVer   = regexp.MustCompile(`(?i)Snapchat/([0-9]+(?:\.[0-9]+){1,3})`)
+	reWeChatVer     = regexp.MustCompile(`(?i)MicroMessenger/([0-9]+(?:\.[0-9]+){1,3})`)
+	reLineVer       = regexp.MustCompile(`(?i)\bLine/([0-9]+(?:\.[0-9]+){1,3})`)
+	reTelegramVer   = regexp.MustCompile(`(?i)Telegram-Android/([0-9]+(?:\.[0-9]+){1,3})`)
+	reKaiOSVer      = regexp.MustCompile(`(?i)KaiOS/([0-9]+(?:\.[0-9]+){0,2})`)
+	reTizenVer      = regexp.MustCompile(`(?i)Tizen\s+([0-9]+(?:\.[0-9]+){0,2})`)
+	rePSVer         = regexp.MustCompile(`(?i)PlayStation\s+(?:4|5)[/\s]+([0-9]+(?:\.[0-9]+){0,2})`)
 	reCHBrandVer    = regexp.MustCompile(`"([^"]+)";\s*v="([0-9]+(?:\.[0-9]+){1,3})"`)
 )
 
@@ -228,13 +242,25 @@ func detectOSVersion(r *http.Request, rawUA, osName string) string {
 	}
 
 	switch osName {
-	case "Android":
+	case "Android", "HyperOS", "Fire OS":
 		if m := reAndroidVer.FindStringSubmatch(rawUA); len(m) > 1 {
 			return m[1]
 		}
-	case "iOS":
+	case "iOS", "iPadOS":
 		if m := reIOSVer.FindStringSubmatch(rawUA); len(m) > 1 {
 			return strings.ReplaceAll(m[1], "_", ".")
+		}
+	case "KaiOS":
+		if m := reKaiOSVer.FindStringSubmatch(rawUA); len(m) > 1 {
+			return m[1]
+		}
+	case "Tizen":
+		if m := reTizenVer.FindStringSubmatch(rawUA); len(m) > 1 {
+			return m[1]
+		}
+	case "PlayStation OS":
+		if m := rePSVer.FindStringSubmatch(rawUA); len(m) > 1 {
+			return m[1]
 		}
 	case "macOS":
 		if m := reMacOSVer.FindStringSubmatch(rawUA); len(m) > 1 {
@@ -271,6 +297,8 @@ func detectBrowserVersion(r *http.Request, rawUA, browserName string) string {
 			if (browserName == "Chrome" && strings.Contains(brand, "chrome")) ||
 				(browserName == "Edge" && strings.Contains(brand, "edge")) ||
 				(browserName == "Opera" && strings.Contains(brand, "opera")) ||
+				(browserName == "Brave" && strings.Contains(brand, "brave")) ||
+				(browserName == "Vivaldi" && strings.Contains(brand, "vivaldi")) ||
 				(browserName == "Yandex Browser" && strings.Contains(brand, "yandex")) {
 				return m[2]
 			}
@@ -281,12 +309,34 @@ func detectBrowserVersion(r *http.Request, rawUA, browserName string) string {
 	switch browserName {
 	case "Edge":
 		re = reEdgeVer
+	case "Opera Mini":
+		re = reOperaMiniVer
 	case "Opera":
 		re = reOperaVer
 	case "Yandex Browser":
 		re = reYandexVer
 	case "Samsung Internet":
 		re = reSamsungVer
+	case "UC Browser":
+		re = reUCVer
+	case "Mi Browser":
+		re = reMiVer
+	case "Huawei Browser":
+		re = reHuaweiVer
+	case "DuckDuckGo":
+		re = reDDGVer
+	case "Vivaldi":
+		re = reVivaldiVer
+	case "Brave":
+		re = reBraveVer
+	case "Snapchat WebView":
+		re = reSnapchatVer
+	case "WeChat WebView":
+		re = reWeChatVer
+	case "Line WebView":
+		re = reLineVer
+	case "Telegram WebView":
+		re = reTelegramVer
 	case "Firefox":
 		re = reFirefoxVer
 	case "Chrome":
