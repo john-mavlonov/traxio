@@ -802,7 +802,6 @@ export function App() {
           {activeSection === 'reports' && (
             <ReportsPage
               dateRange={dateRange}
-              onDateRangeChange={setDateRange}
               dictionaries={dictionaries}
               campaigns={campaigns}
               offers={offers}
@@ -814,7 +813,6 @@ export function App() {
           {activeSection === 'logs' && (
             <LogsPage
               dateRange={dateRange}
-              onDateRangeChange={setDateRange}
               dictionaries={dictionaries}
               campaigns={campaigns}
               offers={offers}

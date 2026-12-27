@@ -1014,7 +1014,7 @@ export function DashboardPage({
                         <th
                           onClick={() => toggleTopSort(entityKey, '__name__')}
                           style={{ width: `${nameW}px`, maxWidth: `${nameW}px` }}
-                          className="relative py-2.5 px-4 whitespace-nowrap cursor-pointer select-none hover:text-white transition-colors"
+                          className="relative overflow-hidden py-2.5 px-4 whitespace-nowrap cursor-pointer select-none hover:text-white transition-colors"
                         >
                           <span className="inline-flex items-center gap-1 max-w-full">
                             <TableHeaderLabel label={title} />
@@ -1042,7 +1042,7 @@ export function DashboardPage({
                               key={colKey}
                               onClick={() => toggleTopSort(entityKey, colKey)}
                               style={mw ? { width: `${mw}px`, maxWidth: `${mw}px` } : undefined}
-                              className={`relative py-2.5 px-2.5 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
+                              className={`relative overflow-hidden py-2.5 px-2.5 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
                                 isSorted ? 'text-white' : 'hover:text-slate-200'
                               }`}
                             >

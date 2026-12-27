@@ -29,6 +29,7 @@ import {
   XRWIcon,
   DestinationBadge,
 } from './ui/MetaIcons'
+import { Tooltip } from './ui/Tooltip'
 
 interface ClickDetailsModalProps {
   click: any | null
@@ -567,34 +568,36 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                   <span className="text-[11.5px] text-slate-400 font-medium">User-Agent</span>
                   <div className="flex flex-wrap items-center gap-2">
                     {click.ip && (
-                      <button
-                        type="button"
-                        title={addedBot.ip ? 'Нажмите, чтобы убрать IP из базы ботов' : 'Добавить IP в базу ботов'}
-                        onClick={() => toggleBan('ip', click.ip)}
-                        className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11.5px] font-medium leading-none cursor-pointer transition-colors ${
-                          addedBot.ip
-                            ? 'bg-[#10B981]/12 border-[#10B981]/30 hover:border-[#F43F5E]/50 text-[#34D399]'
-                            : 'bg-[#1A1219] border-[#9F1239]/50 hover:border-[#F43F5E]/60 text-[#F1D5DC]'
-                        }`}
-                      >
-                        {addedBot.ip ? <Check className="w-3 h-3" /> : <Ban className="w-3 h-3 text-[#FB7185]" />}
-                        <span>{addedBot.ip ? 'IP в базе ботов' : '+ IP в базу ботов'}</span>
-                      </button>
+                      <Tooltip content={addedBot.ip ? 'Нажмите, чтобы убрать IP из базы ботов' : 'Добавить IP в базу ботов'}>
+                        <button
+                          type="button"
+                          onClick={() => toggleBan('ip', click.ip)}
+                          className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11.5px] font-medium leading-none cursor-pointer transition-colors ${
+                            addedBot.ip
+                              ? 'bg-[#10B981]/12 border-[#10B981]/30 hover:border-[#F43F5E]/50 text-[#34D399]'
+                              : 'bg-[#1A1219] border-[#9F1239]/50 hover:border-[#F43F5E]/60 text-[#F1D5DC]'
+                          }`}
+                        >
+                          {addedBot.ip ? <Check className="w-3 h-3" /> : <Ban className="w-3 h-3 text-[#FB7185]" />}
+                          <span>{addedBot.ip ? 'IP в базе ботов' : '+ IP в базу ботов'}</span>
+                        </button>
+                      </Tooltip>
                     )}
                     {click.userAgent && (
-                      <button
-                        type="button"
-                        title={addedBot.ua ? 'Нажмите, чтобы убрать UA из базы ботов' : 'Добавить UA в базу ботов'}
-                        onClick={() => toggleBan('ua', click.userAgent)}
-                        className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11.5px] font-medium leading-none cursor-pointer transition-colors ${
-                          addedBot.ua
-                            ? 'bg-[#10B981]/12 border-[#10B981]/30 hover:border-[#F43F5E]/50 text-[#34D399]'
-                            : 'bg-[#1A1219] border-[#9F1239]/50 hover:border-[#F43F5E]/60 text-[#F1D5DC]'
-                        }`}
-                      >
-                        {addedBot.ua ? <Check className="w-3 h-3" /> : <Ban className="w-3 h-3 text-[#FB7185]" />}
-                        <span>{addedBot.ua ? 'UA в базе ботов' : '+ UA в базу ботов'}</span>
-                      </button>
+                      <Tooltip content={addedBot.ua ? 'Нажмите, чтобы убрать UA из базы ботов' : 'Добавить UA в базу ботов'}>
+                        <button
+                          type="button"
+                          onClick={() => toggleBan('ua', click.userAgent)}
+                          className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11.5px] font-medium leading-none cursor-pointer transition-colors ${
+                            addedBot.ua
+                              ? 'bg-[#10B981]/12 border-[#10B981]/30 hover:border-[#F43F5E]/50 text-[#34D399]'
+                              : 'bg-[#1A1219] border-[#9F1239]/50 hover:border-[#F43F5E]/60 text-[#F1D5DC]'
+                          }`}
+                        >
+                          {addedBot.ua ? <Check className="w-3 h-3" /> : <Ban className="w-3 h-3 text-[#FB7185]" />}
+                          <span>{addedBot.ua ? 'UA в базе ботов' : '+ UA в базу ботов'}</span>
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                 </div>

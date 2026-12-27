@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2, Trash2, Pencil, Filter, Plus } from 'lucide-react'
 import { api, getAuthToken } from '../api/client'
 import type { Campaign, ClickLogEntry } from '../types/traxio'
-import { DateRangePicker, getTodayInSystemTimezone, type DateRange } from '../components/ui/DateRangePicker'
+import { getTodayInSystemTimezone, type DateRange } from '../components/ui/DateRangePicker'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
 import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal'
 import { DialogShell } from '../components/ui/DialogShell'
@@ -114,7 +114,6 @@ const LOG_FILTER_OPS: SelectOption[] = [
 
 interface LogsPageProps {
   dateRange: DateRange
-  onDateRangeChange?: (range: DateRange) => void
   dictionaries?: Record<string, SelectOption[]>
   campaigns?: Campaign[]
   offers?: { id: string; name: string }[]
@@ -126,7 +125,6 @@ interface LogsPageProps {
 
 export function LogsPage({
   dateRange,
-  onDateRangeChange,
   dictionaries = {},
   campaigns = [],
   offers = [],
@@ -309,6 +307,11 @@ export function LogsPage({
     loadLogs(false)
   }, [viewMode, verdictFilter, convStatusFilter, search, dateRange.from, dateRange.to])
 
+  const hasActiveServerFilter =
+    verdictFilter !== 'all' ||
+    search.trim() !== '' ||
+    logFilters.some((f) => f.value.trim() !== '' || f.field === 'Бот' || f.field === 'Прокси / VPN')
+
   useEffect(() => {
     const token = getAuthToken()
     if (!token) return
@@ -317,6 +320,7 @@ export function LogsPage({
     es.onerror = () => setLiveConnected(false)
     es.onmessage = (evt) => {
       try {
+        if (hasActiveServerFilter) return
         const entry = JSON.parse(evt.data) as ClickLogEntry
         // Only prepend live clicks if today (in system timezone) is inside the selected date range
         const d = getTodayInSystemTimezone()
@@ -333,7 +337,7 @@ export function LogsPage({
       es.close()
       setLiveConnected(false)
     }
-  }, [dateRange.from, dateRange.to])
+  }, [dateRange.from, dateRange.to, hasActiveServerFilter])
 
   const renderLogCell = (col: string, entry: any) => {
     const isAllowed = entry.verdict === 'allowed'
@@ -722,7 +726,6 @@ export function LogsPage({
         <div className="flex flex-wrap items-center gap-2">
           {viewMode === 'clicks' && (
             <>
-              {onDateRangeChange && <DateRangePicker value={dateRange} onChange={onDateRangeChange} />}
               <span className="inline-flex items-center gap-1.5 h-8.5 px-3 rounded-lg bg-[#111622] border border-[#1E2638] text-[12px] text-slate-300">
                 <span className="text-slate-500">За период:</span>
                 <span className="font-mono font-semibold text-white tabular-nums">
@@ -911,29 +914,31 @@ export function LogsPage({
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              title="Изменить статус или выплату"
-                              onClick={() =>
-                                setEditingConv({
-                                  clickId: cv.clickId,
-                                  tid: cv.tid || '',
-                                  status: cv.status || 'sale',
-                                  payout: String(Number(cv.payout ?? 0)),
-                                })
-                              }
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] cursor-pointer transition-colors"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              title="Удалить конверсию"
-                              onClick={() => setDeletingConv(cv)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <Tooltip content="Изменить статус или выплату">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingConv({
+                                    clickId: cv.clickId,
+                                    tid: cv.tid || '',
+                                    status: cv.status || 'sale',
+                                    payout: String(Number(cv.payout ?? 0)),
+                                  })
+                                }
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E2638] cursor-pointer transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            </Tooltip>
+                            <Tooltip content="Удалить конверсию">
+                              <button
+                                type="button"
+                                onClick={() => setDeletingConv(cv)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </Tooltip>
                           </div>
                         </td>
                       </tr>
@@ -951,31 +956,31 @@ export function LogsPage({
             <table className="w-full text-left border-collapse text-[12.5px]">
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                  <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('time', 135)}px`, maxWidth: `${pbColWidths.getWidth('time', 135)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('time', 135)}px`, maxWidth: `${pbColWidths.getWidth('time', 135)}px` }}>
                     <TableHeaderLabel label="Время" />
                     <ColumnResizeHandle colId="time" currentWidth={pbColWidths.getWidth('time', 135)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('direction', 115)}px`, maxWidth: `${pbColWidths.getWidth('direction', 115)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('direction', 115)}px`, maxWidth: `${pbColWidths.getWidth('direction', 115)}px` }}>
                     <TableHeaderLabel label="Направление" />
                     <ColumnResizeHandle colId="direction" currentWidth={pbColWidths.getWidth('direction', 115)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('clickId', 150)}px`, maxWidth: `${pbColWidths.getWidth('clickId', 150)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('clickId', 150)}px`, maxWidth: `${pbColWidths.getWidth('clickId', 150)}px` }}>
                     <TableHeaderLabel label="Click ID" />
                     <ColumnResizeHandle colId="clickId" currentWidth={pbColWidths.getWidth('clickId', 150)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('status', 95)}px`, maxWidth: `${pbColWidths.getWidth('status', 95)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('status', 95)}px`, maxWidth: `${pbColWidths.getWidth('status', 95)}px` }}>
                     <TableHeaderLabel label="Статус" />
                     <ColumnResizeHandle colId="status" currentWidth={pbColWidths.getWidth('status', 95)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 text-right whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('payout', 95)}px`, maxWidth: `${pbColWidths.getWidth('payout', 95)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 text-right whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('payout', 95)}px`, maxWidth: `${pbColWidths.getWidth('payout', 95)}px` }}>
                     <TableHeaderLabel label="Выплата" />
                     <ColumnResizeHandle colId="payout" currentWidth={pbColWidths.getWidth('payout', 95)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('http', 75)}px`, maxWidth: `${pbColWidths.getWidth('http', 75)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('http', 75)}px`, maxWidth: `${pbColWidths.getWidth('http', 75)}px` }}>
                     <TableHeaderLabel label="HTTP" />
                     <ColumnResizeHandle colId="http" currentWidth={pbColWidths.getWidth('http', 75)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('url', 300)}px`, maxWidth: `${pbColWidths.getWidth('url', 300)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('url', 300)}px`, maxWidth: `${pbColWidths.getWidth('url', 300)}px` }}>
                     <TableHeaderLabel label="URL / Детали" />
                     <ColumnResizeHandle colId="url" currentWidth={pbColWidths.getWidth('url', 300)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>

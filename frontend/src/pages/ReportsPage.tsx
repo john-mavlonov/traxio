@@ -6,6 +6,7 @@ import { HybridCombobox } from '../components/ui/HybridCombobox'
 import { ColumnsSelectorModal, useTableColumns, type ColumnDef } from '../components/ui/ColumnsSelectorModal'
 import { DateRangePicker, type DateRange } from '../components/ui/DateRangePicker'
 import { Tooltip } from '../components/ui/Tooltip'
+import { CountryBadge } from '../components/ui/MetaIcons'
 import type { Campaign } from '../types/traxio'
 import { api } from '../api/client'
 import { formatLanguageName } from '../utils/languageNames'
@@ -134,7 +135,6 @@ const DEFAULT_REPORT_COLS = ['clicks', 'unique', 'botsPercent', 'leads', 'cr', '
 
 interface ReportsPageProps {
   dateRange: DateRange
-  onDateRangeChange?: (range: DateRange) => void
   dictionaries?: Record<string, SelectOption[]>
   campaigns?: Campaign[]
   offers?: { id: string; name: string }[]
@@ -142,6 +142,8 @@ interface ReportsPageProps {
   sources?: string[]
   domains?: string[]
 }
+
+const WEEKDAY_ORDER = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье']
 
 const QUICK_REPORT_TABS = [
   { id: 'day', label: 'По дням', g1: 'День', g2: '', g3: '', sortCol: 'group' as keyof ReportRow, sortDir: 'asc' as const },
@@ -154,7 +156,6 @@ const QUICK_REPORT_TABS = [
 
 export function ReportsPage({
   dateRange,
-  onDateRangeChange,
   dictionaries = {},
   campaigns = [],
   offers = [],
@@ -162,6 +163,7 @@ export function ReportsPage({
   sources = [],
   domains = [],
 }: ReportsPageProps) {
+  const [reportRange, setReportRange] = useState<DateRange>(dateRange)
   const [g1, setG1] = useState('Кампания')
   const [g2, setG2] = useState('Sub ID 1')
   const [g3, setG3] = useState('')
@@ -313,8 +315,8 @@ export function ReportsPage({
         g1: p.g1,
         g2: p.g2,
         g3: p.g3,
-        from: dateRange.from,
-        to: dateRange.to,
+        from: reportRange.from,
+        to: reportRange.to,
         filters: nextFilters
           .filter((f) => f.value.trim() !== '' || f.field === 'Бот' || f.field === 'Прокси / VPN')
           .map(({ field, op, value }) => ({ field, op, value })),
@@ -343,9 +345,18 @@ export function ReportsPage({
     }
   }
 
+  const compareGroups = (a: string, b: string) => {
+    if (g1 === 'День недели' && !g2 && !g3) {
+      const ia = WEEKDAY_ORDER.indexOf(a)
+      const ib = WEEKDAY_ORDER.indexOf(b)
+      if (ia !== -1 && ib !== -1) return ia - ib
+    }
+    return a.localeCompare(b, 'ru')
+  }
+
   const sortedRows = [...rows].sort((a, b) => {
     if (sortCol === 'group') {
-      return sortDir === 'asc' ? a.group.localeCompare(b.group, 'ru') : b.group.localeCompare(a.group, 'ru')
+      return sortDir === 'asc' ? compareGroups(a.group, b.group) : compareGroups(b.group, a.group)
     }
     if (sortCol === 'ratio') {
       const ra = a.leads > 0 ? a.clicks / a.leads : Number.POSITIVE_INFINITY
@@ -362,13 +373,18 @@ export function ReportsPage({
       : Number(b[sortCol] ?? 0) - Number(a[sortCol] ?? 0)
   })
 
+  const chartData =
+    TIME_GROUP_FIELDS.includes(g1) && !g2 && !g3
+      ? [...rows].sort((a, b) => compareGroups(a.group, b.group)).slice(0, 62)
+      : sortedRows.slice(0, 31)
+
   const runReport = (overrideFilters?: ReportFilterRow[]) => {
     const activeFilters = (overrideFilters ?? filters)
       .filter((f) => f.value.trim() !== '' || f.field === 'Бот' || f.field === 'Прокси / VPN')
       .map(({ field, op, value }) => ({ field, op, value }))
     setLoading(true)
     api
-      .queryReport({ g1, g2, g3, from: dateRange.from, to: dateRange.to, filters: activeFilters })
+      .queryReport({ g1, g2, g3, from: reportRange.from, to: reportRange.to, filters: activeFilters })
       .then((res) => {
         setRows(Array.isArray(res.rows) ? res.rows : [])
         setQueryMs(res.queryMs ?? 0)
@@ -379,7 +395,7 @@ export function ReportsPage({
 
   useEffect(() => {
     runReport()
-  }, [dateRange.from, dateRange.to])
+  }, [reportRange.from, reportRange.to])
 
   useEffect(() => {
     const onDrill = (e: Event) => {
@@ -399,7 +415,7 @@ export function ReportsPage({
     }
     window.addEventListener('traxio:drilldown', onDrill)
     return () => window.removeEventListener('traxio:drilldown', onDrill)
-  }, [g1, g2, g3, dateRange.from, dateRange.to])
+  }, [g1, g2, g3, reportRange.from, reportRange.to])
 
   const addFilter = () => {
     setFilters((prev) => [
@@ -511,7 +527,7 @@ export function ReportsPage({
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `traxio-report-${dateRange.from}_${dateRange.to}.csv`
+    a.download = `traxio-report-${reportRange.from}_${reportRange.to}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -543,8 +559,8 @@ export function ReportsPage({
                       g1: tab.g1,
                       g2: tab.g2,
                       g3: tab.g3,
-                      from: dateRange.from,
-                      to: dateRange.to,
+                      from: reportRange.from,
+                      to: reportRange.to,
                       filters: activeFilters,
                     })
                     .then((res) => {
@@ -565,9 +581,7 @@ export function ReportsPage({
             )
           })}
         </div>
-        {onDateRangeChange && (
-          <DateRangePicker value={dateRange} onChange={onDateRangeChange} />
-        )}
+        <DateRangePicker value={reportRange} onChange={setReportRange} />
       </div>
 
       {/* Saved Report Presets bar */}
@@ -899,13 +913,13 @@ export function ReportsPage({
         <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold text-white">
-              График: {activeGroupsLabel} ({dateRange.from} — {dateRange.to})
+              График: {activeGroupsLabel} ({reportRange.from} — {reportRange.to})
             </span>
-            <span className="text-[11.5px] text-slate-500">Топ {Math.min(sortedRows.length, 31)} строк</span>
+            <span className="text-[11.5px] text-slate-500">Точек: {chartData.length}</span>
           </div>
           <div className="h-[220px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={sortedRows.slice(0, 31)}>
+              <ComposedChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1E2638" vertical={false} />
                 <XAxis
                   dataKey="group"
@@ -1065,7 +1079,11 @@ export function ReportsPage({
                         style={{ maxWidth: `${groupW}px` }}
                         className="sticky left-0 z-10 bg-[#111622] group-hover:bg-[#161C2C] border-r border-[#1E2638]/70 py-3 px-4 font-sans font-medium text-slate-200 whitespace-nowrap transition-colors"
                       >
-                        <TruncatedCell text={groupText} maxWidth={Math.max(80, groupW - 32)} />
+                        {g1 === 'Страна' && !g2 && !g3 ? (
+                          <CountryBadge code={r.group} />
+                        ) : (
+                          <TruncatedCell text={groupText} maxWidth={Math.max(80, groupW - 32)} />
+                        )}
                       </td>
                       {selectedCols.map((colId) => {
                         const cell = formatCell(colId, r)

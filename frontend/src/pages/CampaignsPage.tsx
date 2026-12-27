@@ -215,7 +215,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                 <th
                   onClick={() => toggleSort('name')}
                   style={{ width: `${campColWidths.getWidth('name', 220)}px`, maxWidth: `${campColWidths.getWidth('name', 220)}px` }}
-                  className={`sticky left-0 z-10 bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
+                  className={`sticky left-0 z-10 overflow-hidden bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
                     sortCol === 'name' ? 'text-white' : 'hover:text-slate-200'
                   }`}
                 >
@@ -245,7 +245,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                       key={colId}
                       onClick={() => toggleSort(colId)}
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
-                      className={`relative py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
+                      className={`relative overflow-hidden py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
                         col.align === 'right'
                           ? 'text-right'
                           : col.align === 'center'

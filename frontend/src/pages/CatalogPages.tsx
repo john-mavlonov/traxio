@@ -179,7 +179,7 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
                   style={{ width: `${lpColWidths.getWidth('name', 210)}px`, maxWidth: `${lpColWidths.getWidth('name', 210)}px` }}
-                  className="relative py-3 px-5 whitespace-nowrap select-none"
+                  className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none"
                 >
                   <TableHeaderLabel label="Название" />
                   <ColumnResizeHandle colId="name" currentWidth={lpColWidths.getWidth('name', 210)} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} />
@@ -192,7 +192,7 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
                     <th
                       key={id}
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
-                      className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                      className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
                       <ColumnResizeHandle colId={id} currentWidth={w} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} />
@@ -470,7 +470,7 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
                   style={{ width: `${offerColWidths.getWidth('name', 210)}px`, maxWidth: `${offerColWidths.getWidth('name', 210)}px` }}
-                  className="relative py-3 px-5 whitespace-nowrap select-none"
+                  className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none"
                 >
                   <TableHeaderLabel label="Оффер" />
                   <ColumnResizeHandle colId="name" currentWidth={offerColWidths.getWidth('name', 210)} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} />
@@ -483,7 +483,7 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
                     <th
                       key={id}
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
-                      className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                      className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
                       <ColumnResizeHandle colId={id} currentWidth={w} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} />
@@ -742,11 +742,11 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
                   <TableHeaderLabel label="Домен" />
                   <ColumnResizeHandle colId="domain" currentWidth={domColWidths.getWidth('domain', 210)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
-                <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('ssl', 220)}px`, maxWidth: `${domColWidths.getWidth('ssl', 220)}px` }}>
+                <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('ssl', 220)}px`, maxWidth: `${domColWidths.getWidth('ssl', 220)}px` }}>
                   <TableHeaderLabel label="DNS / SSL-статус" />
                   <ColumnResizeHandle colId="ssl" currentWidth={domColWidths.getWidth('ssl', 220)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
-                <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('defaultCamp', 240)}px`, minWidth: '210px' }}>
+                <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('defaultCamp', 240)}px`, minWidth: '210px' }}>
                   <TableHeaderLabel label="Кампания на корне (/)" />
                   <ColumnResizeHandle colId="defaultCamp" currentWidth={domColWidths.getWidth('defaultCamp', 240)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
@@ -949,7 +949,7 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
                   style={{ width: `${netColWidths.getWidth('name', 190)}px`, maxWidth: `${netColWidths.getWidth('name', 190)}px` }}
-                  className="relative py-3 px-5 whitespace-nowrap select-none"
+                  className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none"
                 >
                   <TableHeaderLabel label="Партнёрка" />
                   <ColumnResizeHandle colId="name" currentWidth={netColWidths.getWidth('name', 190)} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} />
@@ -962,7 +962,7 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
                     <th
                       key={id}
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
-                      className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                      className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
                       <ColumnResizeHandle colId={id} currentWidth={w} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} />
@@ -1169,7 +1169,7 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
                   style={{ width: `${srcColWidths.getWidth('name', 190)}px`, maxWidth: `${srcColWidths.getWidth('name', 190)}px` }}
-                  className="relative py-3 px-5 whitespace-nowrap select-none"
+                  className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none"
                 >
                   <TableHeaderLabel label="Источник" />
                   <ColumnResizeHandle colId="name" currentWidth={srcColWidths.getWidth('name', 190)} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} />
@@ -1182,7 +1182,7 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
                     <th
                       key={id}
                       style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
-                      className={`relative py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                      className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
                       <ColumnResizeHandle colId={id} currentWidth={w} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} />
