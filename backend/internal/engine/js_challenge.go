@@ -41,6 +41,7 @@ type JSTelemetryPayload struct {
 	Model              string   `json:"model"`
 	Platform           string   `json:"platform"`
 	PlatformVersion    string   `json:"platformVersion"`
+	Mobile             *bool    `json:"mobile,omitempty"`
 	BrowserFullVersion string   `json:"browserFullVersion"`
 	Architecture       string   `json:"architecture"`
 	GPU                string   `json:"gpu"`
@@ -119,14 +120,84 @@ func (e *Engine) RegisterLPTelemetryToken(ev models.ClickEvent, offerLink string
 	return token
 }
 
+func normalizePlatformHint(raw string) string {
+	p := strings.ToLower(strings.TrimSpace(strings.Trim(raw, `"'`)))
+	switch {
+	case p == "":
+		return ""
+	case strings.Contains(p, "android"):
+		return "Android"
+	case strings.Contains(p, "win"):
+		return "Windows"
+	case strings.Contains(p, "mac") || p == "darwin":
+		return "macOS"
+	case p == "ios" || strings.Contains(p, "iphone") || strings.Contains(p, "ipad"):
+		return "iOS"
+	case strings.Contains(p, "chrome os") || strings.Contains(p, "chromeos") || strings.Contains(p, "chromium os"):
+		return "ChromeOS"
+	case strings.Contains(p, "linux"):
+		return "Linux"
+	default:
+		return ""
+	}
+}
+
+func isHardOSConflict(uaOS, hintOS string) bool {
+	if uaOS == "" || uaOS == UnknownValue || hintOS == "" || uaOS == hintOS {
+		return false
+	}
+	// Allow Linux <-> Android because Chrome Android "Desktop site" sends Linux UA with Android platform
+	if (uaOS == "Linux" && hintOS == "Android") || (uaOS == "Android" && hintOS == "Linux") {
+		return false
+	}
+	// Allow iOS <-> macOS because iPadOS Safari Desktop mode sends macOS UA
+	if (uaOS == "macOS" && hintOS == "iOS") || (uaOS == "iOS" && hintOS == "macOS") {
+		return false
+	}
+	return true
+}
+
+func cleanPlatformVersion(pv string) string {
+	v := strings.TrimSpace(strings.Trim(pv, `"'`))
+	for strings.HasSuffix(v, ".0") {
+		v = strings.TrimSuffix(v, ".0")
+	}
+	return v
+}
+
 func evaluateJSTelemetry(ev *models.ClickEvent, payload JSTelemetryPayload) JSTelemetrySummary {
+	risk := 0
+	reasons := make([]string, 0, 4)
+
+	if jsOS := normalizePlatformHint(payload.Platform); jsOS != "" {
+		if ev.OS == "" || ev.OS == UnknownValue {
+			ev.OS = jsOS
+		} else if isHardOSConflict(ev.OS, jsOS) {
+			risk += 65
+			reasons = append(reasons, "Спуфинг ОС (JS platform: "+jsOS+" vs UA: "+ev.OS+")")
+		}
+	}
+	if payload.Mobile != nil {
+		if ev.DeviceType == "" || ev.DeviceType == UnknownValue {
+			if *payload.Mobile {
+				ev.DeviceType = "Мобильные"
+			} else {
+				ev.DeviceType = "Десктоп"
+			}
+		} else if *payload.Mobile && ev.DeviceType == "Десктоп" {
+			risk += 60
+			reasons = append(reasons, "Спуфинг устройства (JS mobile=true vs Desktop UA)")
+		}
+	}
+
 	if m := strings.TrimSpace(payload.Model); m != "" {
 		if normalized := mapModelCode(m); normalized != "" && normalized != UnknownValue {
 			ev.DeviceModel = normalized
 		}
 	}
-	if pv := strings.TrimSpace(payload.PlatformVersion); pv != "" {
-		if ev.OS == "Windows" {
+	if pv := cleanPlatformVersion(payload.PlatformVersion); pv != "" {
+		switch ev.OS {
+		case "Windows":
 			parts := strings.Split(pv, ".")
 			if len(parts) > 0 {
 				major := 0
@@ -137,16 +208,25 @@ func evaluateJSTelemetry(ev *models.ClickEvent, payload JSTelemetryPayload) JSTe
 					ev.OSVersion = "10"
 				}
 			}
-		} else if ev.OSVersion == "" {
-			ev.OSVersion = pv
+		case "Android":
+			// Chrome Android UA Reduction freezes UA to "Android 10; K", so always prefer real JS platformVersion
+			if ev.OSVersion == "" || ev.OSVersion == "10" {
+				ev.OSVersion = pv
+			}
+		case "macOS":
+			// Chrome macOS freezes UA at 10.15.7, so prefer real JS platformVersion
+			if ev.OSVersion == "" || ev.OSVersion == "10.15.7" {
+				ev.OSVersion = pv
+			}
+		default:
+			if ev.OSVersion == "" {
+				ev.OSVersion = pv
+			}
 		}
 	}
 	if bv := strings.TrimSpace(payload.BrowserFullVersion); bv != "" {
 		ev.BrowserVersion = bv
 	}
-
-	risk := 0
-	reasons := make([]string, 0, 4)
 
 	if payload.Webdriver {
 		risk += 80
@@ -231,6 +311,8 @@ func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayloa
 		_ = e.store.CH.Exec(qCtx, `
 			ALTER TABLE traxio.clicks
 			UPDATE
+				os = ?,
+				device_type = ?,
 				device_model = ?,
 				os_version = ?,
 				browser_version = ?,
@@ -240,6 +322,8 @@ func (e *Engine) ApplyLPTelemetry(ctx context.Context, payload JSTelemetryPayloa
 				raw_request = ?
 			WHERE click_id = ?
 		`,
+			updated.OS,
+			updated.DeviceType,
 			updated.DeviceModel,
 			updated.OSVersion,
 			updated.BrowserVersion,
@@ -494,8 +578,12 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
     }catch(e){}
     return f;
   }
-  var hi={model:'',platform:'',platformVersion:'',browserFullVersion:'',architecture:''};
+  var hi={model:'',platform:'',platformVersion:'',browserFullVersion:'',architecture:'',mobile:null};
   try{
+    if(navigator.userAgentData){
+      if(typeof navigator.userAgentData.mobile==='boolean')hi.mobile=navigator.userAgentData.mobile;
+      if(navigator.userAgentData.platform)hi.platform=navigator.userAgentData.platform;
+    }
     if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){
       var v=await Promise.race([
         navigator.userAgentData.getHighEntropyValues(['model','platform','platformVersion','fullVersionList','architecture']),
@@ -503,7 +591,7 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
       ]);
       if(v){
         hi.model=v.model||'';
-        hi.platform=v.platform||'';
+        if(v.platform)hi.platform=v.platform;
         hi.platformVersion=v.platformVersion||'';
         hi.architecture=v.architecture||'';
         if(Array.isArray(v.fullVersionList)){
@@ -522,6 +610,7 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
     model:hi.model,
     platform:hi.platform,
     platformVersion:hi.platformVersion,
+    mobile:hi.mobile,
     browserFullVersion:hi.browserFullVersion,
     architecture:hi.architecture,
     gpu:getGPU(),

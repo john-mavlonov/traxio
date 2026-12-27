@@ -514,10 +514,26 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 			}
 		}
 		ctx.OS = detectOS(uaLower)
+		if chPlat := normalizePlatformHint(r.Header.Get("Sec-CH-UA-Platform")); chPlat != "" {
+			if ctx.OS == UnknownValue {
+				ctx.OS = chPlat
+			} else if !ctx.IsBot && isHardOSConflict(ctx.OS, chPlat) {
+				ctx.IsBot = true
+				ctx.BotReason = "Спуфинг ОС (Sec-CH-UA-Platform: " + chPlat + " vs UA: " + ctx.OS + ")"
+			}
+		}
 		ctx.OSVersion = detectOSVersion(r, ua, ctx.OS)
 		ctx.Browser = detectBrowser(uaLower)
 		ctx.BrowserVersion = detectBrowserVersion(r, ua, ctx.Browser)
 		ctx.DeviceType = detectDeviceType(uaLower, ctx.OS)
+		if ctx.DeviceType == UnknownValue {
+			switch strings.TrimSpace(r.Header.Get("Sec-CH-UA-Mobile")) {
+			case "?1":
+				ctx.DeviceType = "Мобильные"
+			case "?0":
+				ctx.DeviceType = "Десктоп"
+			}
+		}
 		ctx.DeviceModel = detectDeviceModelEnhanced(r, ua, uaLower)
 
 		// Header anomaly / fingerprint checks for stealth bots & non-browser checkers
