@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   Plus,
@@ -130,6 +130,19 @@ export function CampaignDetailPage({
   const [editParams, setEditParams] = useState<CampaignParameter[]>(
     Array.isArray(campaign.parameters) ? campaign.parameters : [],
   )
+
+  useEffect(() => {
+    setEditName(campaign.name)
+    setEditGroup(campaign.groupName || 'Общие')
+    setEditAlias(campaign.alias)
+    setEditDomain(campaign.domain || 'localhost')
+    setEditSource(campaign.source || 'Facebook Ads')
+    setEditCostModel((campaign as any).costModel || 'cpc')
+    setEditCostValue(String((campaign as any).costValue ?? 0))
+    setEditStatus(campaign.status || 'active')
+    setEditSmartCH(Boolean(campaign.smartChRedirect))
+    setEditParams(Array.isArray(campaign.parameters) ? campaign.parameters : [])
+  }, [campaign.id])
 
   const PARAM_SLOT_OPTIONS = [
     { value: 'sub_id_1', label: 'Sub ID 1', defaultParam: 's1' },

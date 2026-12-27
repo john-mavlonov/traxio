@@ -20,6 +20,17 @@ import (
 	"traxio/internal/models"
 )
 
+type smartCHCtxKey struct{}
+
+func WithSmartCH(ctx context.Context) context.Context {
+	return context.WithValue(ctx, smartCHCtxKey{}, true)
+}
+
+func IsSmartCH(ctx context.Context) bool {
+	v, _ := ctx.Value(smartCHCtxKey{}).(bool)
+	return v
+}
+
 type Snapshot struct {
 	ByAlias  map[string]*models.Campaign
 	ByToken  map[string]*models.Campaign
@@ -478,7 +489,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 		case "redirect":
 			res.RedirectURL = replaceMacros(matchedStream.RedirectURL, ev, q)
 			prefix302 := "302 → "
-			if r.Header.Get("X-Traxio-Smart-CH") == "1" {
+			if IsSmartCH(ctx) {
 				prefix302 = "302+CH → "
 			}
 			ev.Destination = prefix302 + res.RedirectURL
@@ -530,7 +541,7 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 				ev.Destination = fmt.Sprintf("LP: %s → %s", ev.LandingName, res.Offer.Name)
 			} else if res.Offer != nil {
 				prefix302 := "302 → "
-				if r.Header.Get("X-Traxio-Smart-CH") == "1" {
+				if IsSmartCH(ctx) {
 					prefix302 = "302+CH → "
 				}
 				ev.Destination = prefix302 + res.Offer.Name

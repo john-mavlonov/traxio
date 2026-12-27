@@ -307,7 +307,6 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 		// Strip internal _ch marker before routing so it never leaks to offers or logs
 		q.Del("_ch")
 		r.URL.RawQuery = q.Encode()
-		r.Header.Set("X-Traxio-Smart-CH", "1")
 		if chFlag != "1" && strings.TrimSpace(r.Header.Get("Referer")) == "" {
 			s.chRefMu.Lock()
 			if ent, ok := s.chRefMap[chFlag]; ok {
@@ -369,7 +368,11 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
+	clickCtx := r.Context()
+	if chFlag != "" {
+		clickCtx = engine.WithSmartCH(clickCtx)
+	}
+	res := s.engine.ProcessClick(clickCtx, r, camp, snap)
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	w.Header().Set("Accept-CH", acceptCHHeaderValue)

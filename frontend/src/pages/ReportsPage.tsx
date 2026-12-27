@@ -361,6 +361,7 @@ export function ReportsPage({
     if (sortCol === 'ratio') {
       const ra = a.leads > 0 ? a.clicks / a.leads : Number.POSITIVE_INFINITY
       const rb = b.leads > 0 ? b.clicks / b.leads : Number.POSITIVE_INFINITY
+      if (ra === rb) return 0
       return sortDir === 'asc' ? ra - rb : rb - ra
     }
     if (sortCol === 'epu') {

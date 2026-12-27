@@ -558,7 +558,8 @@ func (e *Engine) CreateJSChallenge(ev models.ClickEvent, redirectURL string, cfg
 	case "offer":
 		if cfg.FailTarget != "" && snap != nil {
 			if of, ok := snap.Offers[cfg.FailTarget]; ok && strings.TrimSpace(of.URL) != "" {
-				failURL = replaceMacros(of.URL, ev, q)
+				rawOfferURL := appendOfferParams(of.URL, of.NetworkOfferParams)
+				failURL = replaceMacros(rawOfferURL, ev, q)
 				failLabel = of.Name
 			}
 		}

@@ -349,6 +349,15 @@ func detectBrowserVersion(r *http.Request, rawUA, browserName string) string {
 			return m[1]
 		}
 	}
+	// Fallback for in-app WebViews (e.g. Telegram via Chrome Custom Tabs / Safari) when no app-specific version token exists
+	if strings.HasSuffix(browserName, "WebView") {
+		if m := reChromeVer.FindStringSubmatch(rawUA); len(m) > 1 {
+			return m[1]
+		}
+		if m := reSafariVer.FindStringSubmatch(rawUA); len(m) > 1 {
+			return m[1]
+		}
+	}
 	return ""
 }
 
