@@ -563,8 +563,11 @@ func (e *Engine) CreateJSChallenge(ev models.ClickEvent, redirectURL string, cfg
 			}
 		}
 	case "url":
-		if strings.TrimSpace(cfg.FailTarget) != "" {
-			failURL = replaceMacros(strings.TrimSpace(cfg.FailTarget), ev, q)
+		if rawTarget := strings.TrimSpace(cfg.FailTarget); rawTarget != "" {
+			if !strings.HasPrefix(rawTarget, "http://") && !strings.HasPrefix(rawTarget, "https://") && !strings.HasPrefix(rawTarget, "/") {
+				rawTarget = "https://" + rawTarget
+			}
+			failURL = replaceMacros(rawTarget, ev, q)
 			failLabel = failURL
 		}
 	}

@@ -15,6 +15,10 @@ import {
   Satellite,
   Building2,
   Gamepad2,
+  ShieldCheck,
+  ShieldAlert,
+  ArrowUpRight,
+  Zap,
 } from 'lucide-react'
 import { BRAND_LOGOS_READY } from './brandLogos'
 void BRAND_LOGOS_READY
@@ -435,14 +439,7 @@ export function DestinationBadge({
   const reason = (verdictReason || '').trim()
 
   if (raw.startsWith('JS-блок')) {
-    let target = ''
-    if (raw.startsWith('JS-блок → ')) {
-      target = raw.slice('JS-блок → '.length).trim()
-    } else if (raw.includes('нет JS')) {
-      target = 'нет JS'
-    } else if (raw.includes('бот')) {
-      target = 'бот'
-    }
+    const target = raw.startsWith('JS-блок → ') ? raw.slice('JS-блок → '.length).trim() : ''
     let tip = 'JS-проверка не пройдена'
     if (reason.includes('JS-антибот:')) {
       const idx = reason.indexOf('JS-антибот:')
@@ -455,11 +452,12 @@ export function DestinationBadge({
     return (
       <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
         <Tooltip content={tip}>
-          <span className="inline-flex items-center shrink-0 px-1.5 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/30 text-[#FBBF24] text-[10.5px] font-semibold leading-none tracking-wide cursor-default">
+          <span className="inline-flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md bg-[#F59E0B]/15 text-[#FBBF24] text-[11.5px] font-medium cursor-default">
+            <ShieldAlert className="w-3 h-3" />
             JS-блок
           </span>
         </Tooltip>
-        {target && <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 68)} className="text-slate-300" />}
+        {target && <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 84)} className="text-slate-300" />}
       </div>
     )
   }
@@ -474,11 +472,12 @@ export function DestinationBadge({
     return (
       <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
         <Tooltip content={tip}>
-          <span className="inline-flex items-center shrink-0 px-1.5 py-0.5 rounded bg-[#10B981]/15 border border-[#10B981]/30 text-[#34D399] text-[10.5px] font-semibold leading-none tracking-wide cursor-default">
+          <span className="inline-flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md bg-[#10B981]/12 text-[#10B981] text-[11.5px] font-medium cursor-default">
+            <ShieldCheck className="w-3 h-3" />
             JS
           </span>
         </Tooltip>
-        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 38)} className="text-slate-200" />
+        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 56)} className="text-slate-200" />
       </div>
     )
   }
@@ -488,11 +487,12 @@ export function DestinationBadge({
     return (
       <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
         <Tooltip content="Умный HTTP 302 с Client Hints (получены модель и версия ОС)">
-          <span className="inline-flex items-center shrink-0 px-1.5 py-0.5 rounded bg-[#3B82F6]/15 border border-[#3B82F6]/35 text-[#60A5FA] text-[10.5px] font-semibold leading-none tracking-wide cursor-default">
+          <span className="inline-flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md bg-[#3B82F6]/15 text-[#60A5FA] text-[11.5px] font-medium cursor-default">
+            <Zap className="w-3 h-3" />
             302
           </span>
         </Tooltip>
-        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 42)} className="text-slate-200" />
+        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 60)} className="text-slate-200" />
       </div>
     )
   }
@@ -502,11 +502,12 @@ export function DestinationBadge({
     return (
       <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
         <Tooltip content="Обычный HTTP 302 редирект">
-          <span className="inline-flex items-center shrink-0 px-1.5 py-0.5 rounded bg-[#3B82F6]/15 border border-[#3B82F6]/35 text-[#60A5FA] text-[10.5px] font-semibold leading-none tracking-wide cursor-default">
+          <span className="inline-flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md bg-[#3B82F6]/15 text-[#60A5FA] text-[11.5px] font-medium cursor-default">
+            <ArrowUpRight className="w-3 h-3" />
             302
           </span>
         </Tooltip>
-        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 42)} className="text-slate-200" />
+        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 60)} className="text-slate-200" />
       </div>
     )
   }
