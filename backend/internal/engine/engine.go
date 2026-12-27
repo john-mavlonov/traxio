@@ -477,7 +477,11 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 		switch matchedStream.SchemaType {
 		case "redirect":
 			res.RedirectURL = replaceMacros(matchedStream.RedirectURL, ev, q)
-			ev.Destination = "302 → " + res.RedirectURL
+			prefix302 := "302 → "
+			if r.Header.Get("X-Traxio-Smart-CH") == "1" {
+				prefix302 = "302+CH → "
+			}
+			ev.Destination = prefix302 + res.RedirectURL
 		case "action":
 			if matchedStream.ActionType == "local_whitepage" && len(matchedStream.Landings) > 0 {
 				if lp, ok := snap.Landings[matchedStream.Landings[0].LandingID]; ok {
@@ -525,7 +529,11 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 			if ev.LandingName != "" && res.Offer != nil {
 				ev.Destination = fmt.Sprintf("LP: %s → %s", ev.LandingName, res.Offer.Name)
 			} else if res.Offer != nil {
-				ev.Destination = "302 → " + res.Offer.Name
+				prefix302 := "302 → "
+				if r.Header.Get("X-Traxio-Smart-CH") == "1" {
+					prefix302 = "302+CH → "
+				}
+				ev.Destination = prefix302 + res.Offer.Name
 			} else if ev.LandingName != "" {
 				ev.Destination = "LP: " + ev.LandingName
 			}

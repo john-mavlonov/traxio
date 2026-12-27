@@ -34,6 +34,7 @@ import {
   DeviceIcon,
   OSIcon,
   XRWIcon,
+  DestinationBadge,
 } from '../components/ui/MetaIcons'
 import { Tooltip as UiTooltip } from '../components/ui/Tooltip'
 import { api } from '../api/client'
@@ -1372,7 +1373,11 @@ export function DashboardPage({
                           case 'destination':
                             return (
                               <td key={col} className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap">
-                                <TruncatedCell text={log.destination} maxWidth={colW ?? 190} />
+                                <DestinationBadge
+                                  destination={log.destination}
+                                  verdictReason={log.verdictReason}
+                                  maxWidth={colW ?? 190}
+                                />
                               </td>
                             )
                           case 'conversion': {

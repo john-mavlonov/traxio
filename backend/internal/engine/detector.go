@@ -758,7 +758,12 @@ func detectBrowser(ua, secCHUA, xrw, ref string) string {
 		return "Instagram WebView"
 	case strings.Contains(ua, "musical_ly") || strings.Contains(ua, "bytedancewebview") || strings.Contains(ua, "tiktok"):
 		return "TikTok WebView"
-	case strings.Contains(ua, "telegram-android/") || strings.Contains(xrw, "org.telegram.messenger") ||
+	case strings.Contains(ua, "telegram-android/") ||
+		strings.Contains(xrw, "org.telegram.messenger") ||
+		strings.Contains(xrw, "org.thunderdog.challegram") ||
+		strings.Contains(xrw, "nekox.messenger") ||
+		strings.Contains(xrw, "tw.nekomimi.nekogram") ||
+		strings.Contains(xrw, "org.telegram.plus") ||
 		strings.Contains(ref, "://t.me/") || strings.Contains(ref, "://web.telegram.org"):
 		return "Telegram WebView"
 	case strings.Contains(ua, "snapchat/") || strings.Contains(xrw, "com.snapchat.android"):

@@ -307,6 +307,7 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 		// Strip internal _ch marker before routing so it never leaks to offers or logs
 		q.Del("_ch")
 		r.URL.RawQuery = q.Encode()
+		r.Header.Set("X-Traxio-Smart-CH", "1")
 		if chFlag != "1" && strings.TrimSpace(r.Header.Get("Referer")) == "" {
 			s.chRefMu.Lock()
 			if ent, ok := s.chRefMap[chFlag]; ok {
@@ -393,11 +394,11 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 
 	if res.RedirectURL != "" {
 		if engine.IsJSChallengeAction(res.ActionType) {
-			fbLandingID := engine.ExtractJSFallbackLandingID(res.ActionType)
-			token := s.engine.CreateJSChallenge(res.Click, res.RedirectURL, fbLandingID)
+			cfg := engine.ParseJSChallengeConfig(res.ActionType)
+			token, noscriptURL := s.engine.CreateJSChallenge(res.Click, res.RedirectURL, cfg, snap, r.URL.Query())
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Referrer-Policy", "no-referrer")
-			_, _ = w.Write([]byte(engine.RenderJSChallengeHTML(token)))
+			_, _ = w.Write([]byte(engine.RenderJSChallengeHTML(token, noscriptURL)))
 			return
 		}
 		if res.ActionType == "meta_redirect" {
@@ -431,17 +432,24 @@ func (s *Server) handleJSVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false})
 		return
 	}
-	passed, redirectURL, fallbackURL, _ := s.engine.VerifyJSChallenge(payload)
-	if !passed || redirectURL == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false})
+	res := s.engine.VerifyJSChallenge(payload)
+	if !res.Passed || res.RedirectURL == "" {
+		resp := map[string]any{"ok": false}
+		if res.FailURL != "" {
+			resp["failUrl"] = res.FailURL
+			if res.FailIsFrame {
+				resp["failFrame"] = true
+			}
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 	resp := map[string]any{
 		"ok":  true,
-		"url": redirectURL,
+		"url": res.RedirectURL,
 	}
-	if fallbackURL != "" {
-		resp["fallbackUrl"] = fallbackURL
+	if res.FallbackURL != "" {
+		resp["fallbackUrl"] = res.FallbackURL
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

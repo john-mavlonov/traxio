@@ -27,6 +27,7 @@ import {
   DeviceIcon,
   OSIcon,
   XRWIcon,
+  DestinationBadge,
 } from './ui/MetaIcons'
 
 interface ClickDetailsModalProps {
@@ -45,6 +46,13 @@ interface JSTelemetryData {
   cpu?: number
   memoryGb?: number
   timezone?: string
+  tzMismatch?: boolean
+  tzMismatchNote?: string
+  connType?: string
+  connEffective?: string
+  connRtt?: number
+  connDownlink?: number
+  isIOSWebView?: boolean
   languages?: string[]
   model?: string
   platformVersion?: string
@@ -319,7 +327,15 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                     ['Кампания', click.campaign || '—'],
                     ['Поток', click.stream || '—'],
                     ['Причина вердикта', click.verdictReason || '—'],
-                    ['Назначение', click.destination || '—'],
+                    [
+                      'Назначение',
+                      <DestinationBadge
+                        key="dest"
+                        destination={click.destination}
+                        verdictReason={click.verdictReason}
+                        maxWidth={260}
+                      />,
+                    ],
                     ['Домен', click.domain || '—'],
                     ['Источник', click.sourceName || '—'],
                     [
@@ -491,6 +507,24 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                             : '—',
                         ],
                         ['Часовой пояс браузера', rawParsed.jsTelemetry.timezone || '—'],
+                        ...(rawParsed.jsTelemetry.connType || rawParsed.jsTelemetry.connEffective
+                          ? [
+                              [
+                                'Сеть браузера (API)',
+                                [
+                                  rawParsed.jsTelemetry.connType,
+                                  rawParsed.jsTelemetry.connEffective?.toUpperCase(),
+                                  rawParsed.jsTelemetry.connRtt ? `RTT ${rawParsed.jsTelemetry.connRtt} мс` : '',
+                                  rawParsed.jsTelemetry.connDownlink ? `${rawParsed.jsTelemetry.connDownlink} Мбит/с` : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · '),
+                              ] as [string, string],
+                            ]
+                          : []),
+                        ...(rawParsed.jsTelemetry.isIOSWebView
+                          ? [['iOS In-App WebView', 'Да (WKWebView)'] as [string, string]]
+                          : []),
                         [
                           'CPU / RAM',
                           rawParsed.jsTelemetry.cpu || rawParsed.jsTelemetry.memoryGb
@@ -514,6 +548,11 @@ export function ClickDetailsModal({ click, onClose }: ClickDetailsModalProps) {
                       </div>
                     ))}
                   </div>
+                  {rawParsed.jsTelemetry.tzMismatch && rawParsed.jsTelemetry.tzMismatchNote && (
+                    <div className="pt-2 border-t border-[#1E2638] text-[12px] text-[#FBBF24]">
+                      Несовпадение часового пояса (возможен VPN/прокси): {rawParsed.jsTelemetry.tzMismatchNote}
+                    </div>
+                  )}
                   {rawParsed.jsTelemetry.reasons && rawParsed.jsTelemetry.reasons.length > 0 && (
                     <div className="pt-2 border-t border-[#1E2638] text-[12px] text-[#FDA4AF]">
                       Сработавшие антибот-сигналы: {rawParsed.jsTelemetry.reasons.join(' · ')}

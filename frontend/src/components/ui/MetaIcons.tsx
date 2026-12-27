@@ -19,6 +19,7 @@ import {
 import { BRAND_LOGOS_READY } from './brandLogos'
 void BRAND_LOGOS_READY
 import { Tooltip } from './Tooltip'
+import { TruncatedCell } from './TruncatedCell'
 import { DEFAULT_FILTER_DICTIONARIES } from '../../data/filterDictionaries'
 
 const COUNTRY_NAME_MAP = new Map<string, string>(
@@ -414,4 +415,101 @@ export function XRWIcon({ value }: { value?: string | null }) {
       </span>
     </Tooltip>
   )
+}
+
+/* ==================== DESTINATION BADGE (JS / JS-блок / 302) ==================== */
+export function DestinationBadge({
+  destination,
+  verdictReason,
+  maxWidth = 190,
+}: {
+  destination?: string | null
+  verdictReason?: string | null
+  maxWidth?: number
+}) {
+  const raw = (destination || '').trim()
+  if (!raw || raw === '—') {
+    return <span className="text-slate-600">—</span>
+  }
+
+  const reason = (verdictReason || '').trim()
+
+  if (raw.startsWith('JS-блок')) {
+    let target = ''
+    if (raw.startsWith('JS-блок → ')) {
+      target = raw.slice('JS-блок → '.length).trim()
+    } else if (raw.includes('нет JS')) {
+      target = 'нет JS'
+    } else if (raw.includes('бот')) {
+      target = 'бот'
+    }
+    let tip = 'JS-проверка не пройдена'
+    if (reason.includes('JS-антибот:')) {
+      const idx = reason.indexOf('JS-антибот:')
+      tip = reason.slice(idx).trim()
+    } else if (reason.includes('не выполнил JavaScript') || raw.includes('нет JS')) {
+      tip = 'Клиент не выполнил JavaScript (бот без JS или таймаут)'
+    } else if (reason) {
+      tip = reason
+    }
+    return (
+      <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+        <Tooltip content={tip}>
+          <span className="inline-flex items-center shrink-0 px-1.5 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/30 text-[#FBBF24] text-[10.5px] font-semibold leading-none tracking-wide cursor-default">
+            JS-блок
+          </span>
+        </Tooltip>
+        {target && <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 68)} className="text-slate-300" />}
+      </div>
+    )
+  }
+
+  if (raw.startsWith('JS → ')) {
+    const target = raw.slice('JS → '.length).trim()
+    let tip = 'JS-проверка пройдена'
+    const m = reason.match(/JS-проверка пройдена\s*\([^)]+\)/i)
+    if (m) {
+      tip = m[0]
+    }
+    return (
+      <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+        <Tooltip content={tip}>
+          <span className="inline-flex items-center shrink-0 px-1.5 py-0.5 rounded bg-[#10B981]/15 border border-[#10B981]/30 text-[#34D399] text-[10.5px] font-semibold leading-none tracking-wide cursor-default">
+            JS
+          </span>
+        </Tooltip>
+        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 38)} className="text-slate-200" />
+      </div>
+    )
+  }
+
+  if (raw.startsWith('302+CH → ')) {
+    const target = raw.slice('302+CH → '.length).trim()
+    return (
+      <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+        <Tooltip content="Умный HTTP 302 с Client Hints (получены модель и версия ОС)">
+          <span className="inline-flex items-center shrink-0 px-1.5 py-0.5 rounded bg-[#3B82F6]/15 border border-[#3B82F6]/35 text-[#60A5FA] text-[10.5px] font-semibold leading-none tracking-wide cursor-default">
+            302
+          </span>
+        </Tooltip>
+        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 42)} className="text-slate-200" />
+      </div>
+    )
+  }
+
+  if (raw.startsWith('302 → ')) {
+    const target = raw.slice('302 → '.length).trim()
+    return (
+      <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+        <Tooltip content="Обычный HTTP 302 редирект">
+          <span className="inline-flex items-center shrink-0 px-1.5 py-0.5 rounded bg-[#3B82F6]/15 border border-[#3B82F6]/35 text-[#60A5FA] text-[10.5px] font-semibold leading-none tracking-wide cursor-default">
+            302
+          </span>
+        </Tooltip>
+        <TruncatedCell text={target} maxWidth={Math.max(60, maxWidth - 42)} className="text-slate-200" />
+      </div>
+    )
+  }
+
+  return <TruncatedCell text={raw} maxWidth={maxWidth} />
 }

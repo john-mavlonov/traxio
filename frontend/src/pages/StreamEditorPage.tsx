@@ -102,15 +102,74 @@ const PRELAND_PROTECTION_OPTIONS: SelectOption[] = [
   { value: 'js_preland', label: 'Скрывать оффер до JS-проверки (антибот в фоне, выдача ссылки после проверки)' },
 ]
 
-function isJSChallengeMode(actionType?: string): boolean {
-  return actionType === 'js_challenge' || Boolean(actionType?.startsWith('js_challenge:'))
+interface JSChallengeConfig {
+  fallbackLandingId: string
+  failType: '' | 'landing' | 'offer' | 'url'
+  failTarget: string
 }
 
-function getJSFallbackLandingId(actionType?: string): string {
-  if (actionType?.startsWith('js_challenge:')) {
-    return actionType.slice('js_challenge:'.length)
+const JS_FAIL_TYPE_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Пустой экран (по умолчанию)' },
+  { value: 'landing', label: 'Показать локальный White Page / Преленд' },
+  { value: 'offer', label: 'Редирект на резервный оффер' },
+  { value: 'url', label: 'Редирект на произвольный URL' },
+]
+
+function isJSChallengeMode(actionType?: string): boolean {
+  return (
+    actionType === 'js_challenge' ||
+    Boolean(actionType?.startsWith('js_challenge:')) ||
+    Boolean(actionType?.startsWith('js_challenge|'))
+  )
+}
+
+function parseJSChallengeConfig(actionType?: string): JSChallengeConfig {
+  const cfg: JSChallengeConfig = { fallbackLandingId: '', failType: '', failTarget: '' }
+  if (!actionType) return cfg
+  if (actionType.startsWith('js_challenge|')) {
+    for (const part of actionType.slice('js_challenge|'.length).split('|')) {
+      if (part.startsWith('fb=')) {
+        cfg.fallbackLandingId = part.slice(3).trim()
+      } else if (part.startsWith('fail=')) {
+        const raw = part.slice(5)
+        const idx = raw.indexOf(':')
+        if (idx > 0) {
+          const ft = raw.slice(0, idx).trim()
+          let target = raw.slice(idx + 1).trim()
+          if (ft === 'url') {
+            try {
+              target = decodeURIComponent(target)
+            } catch {
+              // keep raw
+            }
+          }
+          if (ft === 'landing' || ft === 'offer' || ft === 'url') {
+            cfg.failType = ft
+            cfg.failTarget = target
+          }
+        }
+      }
+    }
+    return cfg
   }
-  return ''
+  if (actionType.startsWith('js_challenge:')) {
+    cfg.fallbackLandingId = actionType.slice('js_challenge:'.length).trim()
+  }
+  return cfg
+}
+
+function buildJSChallengeActionType(cfg: JSChallengeConfig): Stream['actionType'] {
+  const parts: string[] = []
+  if (cfg.fallbackLandingId.trim()) {
+    parts.push(`fb=${cfg.fallbackLandingId.trim()}`)
+  }
+  if (cfg.failType) {
+    const encodedTarget =
+      cfg.failType === 'url' ? encodeURIComponent(cfg.failTarget.trim()) : cfg.failTarget.trim()
+    parts.push(`fail=${cfg.failType}:${encodedTarget}`)
+  }
+  if (parts.length === 0) return 'js_challenge'
+  return `js_challenge|${parts.join('|')}` as Stream['actionType']
 }
 
 const UNIQUENESS_OPTIONS: SelectOption[] = [
@@ -676,33 +735,99 @@ export function StreamEditorPage({
                         }
                       />
                     </div>
-                    {isJSChallengeMode(draft.actionType) && (
-                      <>
-                        <div className="space-y-1.5">
-                          <label className="text-[12px] font-medium text-slate-400">
-                            Фоллбек-преленд (показывается, если загрузка оффера дольше 1.8 сек)
-                          </label>
-                          <CustomSelect
-                            value={getJSFallbackLandingId(draft.actionType)}
-                            options={[
-                              { value: '', label: '— Стандартная кнопка «Продолжить →» —' },
-                              ...availableLandings.map((l) => ({ value: l.id, label: l.name })),
-                            ]}
-                            onChange={(lpId) =>
-                              setDraft({
-                                ...draft,
-                                actionType: lpId ? `js_challenge:${lpId}` : 'js_challenge',
-                              })
-                            }
-                          />
-                        </div>
-                        <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
-                          На быстром интернете пользователь мгновенно улетает на оффер (~100–200 мс, преленд не грузится).
-                          Если переход затягивается &gt; 1.8 сек — показывается выбранный преленд с проверенной ссылкой.
-                          Боты без JS и Headless-браузеры никогда не получают ссылку оффера.
-                        </p>
-                      </>
-                    )}
+                    {isJSChallengeMode(draft.actionType) && (() => {
+                      const jsCfg = parseJSChallengeConfig(draft.actionType)
+                      return (
+                        <>
+                          <div className="space-y-1.5">
+                            <label className="text-[12px] font-medium text-slate-400">
+                              Фоллбек-преленд (показывается, если загрузка оффера дольше 1.8 сек)
+                            </label>
+                            <CustomSelect
+                              value={jsCfg.fallbackLandingId}
+                              options={[
+                                { value: '', label: '— Стандартная кнопка «Продолжить →» —' },
+                                ...availableLandings.map((l) => ({ value: l.id, label: l.name })),
+                              ]}
+                              onChange={(lpId) =>
+                                setDraft({
+                                  ...draft,
+                                  actionType: buildJSChallengeActionType({ ...jsCfg, fallbackLandingId: lpId }),
+                                })
+                              }
+                            />
+                          </div>
+                          <div className="space-y-2 pt-2 border-t border-[#1E2638]">
+                            <label className="text-[12px] font-medium text-slate-400">
+                              При провале JS-проверки (боты / headless / без JS)
+                            </label>
+                            <CustomSelect
+                              value={jsCfg.failType}
+                              options={JS_FAIL_TYPE_OPTIONS}
+                              onChange={(ft) =>
+                                setDraft({
+                                  ...draft,
+                                  actionType: buildJSChallengeActionType({
+                                    ...jsCfg,
+                                    failType: ft as JSChallengeConfig['failType'],
+                                    failTarget: '',
+                                  }),
+                                })
+                              }
+                            />
+                            {jsCfg.failType === 'landing' && (
+                              <CustomSelect
+                                value={jsCfg.failTarget}
+                                options={[
+                                  { value: '', label: '— Выберите локальный White Page / Преленд —' },
+                                  ...availableLandings.map((l) => ({ value: l.id, label: l.name })),
+                                ]}
+                                onChange={(target) =>
+                                  setDraft({
+                                    ...draft,
+                                    actionType: buildJSChallengeActionType({ ...jsCfg, failTarget: target }),
+                                  })
+                                }
+                              />
+                            )}
+                            {jsCfg.failType === 'offer' && (
+                              <CustomSelect
+                                value={jsCfg.failTarget}
+                                options={[
+                                  { value: '', label: '— Выберите резервный оффер —' },
+                                  ...availableOffers.map((o) => ({ value: o.id, label: o.name })),
+                                ]}
+                                onChange={(target) =>
+                                  setDraft({
+                                    ...draft,
+                                    actionType: buildJSChallengeActionType({ ...jsCfg, failTarget: target }),
+                                  })
+                                }
+                              />
+                            )}
+                            {jsCfg.failType === 'url' && (
+                              <input
+                                type="text"
+                                value={jsCfg.failTarget}
+                                onChange={(e) =>
+                                  setDraft({
+                                    ...draft,
+                                    actionType: buildJSChallengeActionType({ ...jsCfg, failTarget: e.target.value }),
+                                  })
+                                }
+                                placeholder="https://example.com/white-page (поддерживаются {subid}, {sub_id_1})"
+                                className="w-full h-9 px-3 rounded-lg bg-[#111622] border border-[#2C3752] text-[12.5px] text-white placeholder-slate-500 focus:outline-none focus:border-[#3B82F6]"
+                              />
+                            )}
+                          </div>
+                          <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
+                            На быстром интернете живой пользователь мгновенно улетает на оффер (~100–200 мс).
+                            Если загрузка дольше 1.8 сек — показывается фоллбек-преленд. Боты и headless-браузеры
+                            никогда не получают основной оффер и уходят по выбранному выше правилу.
+                          </p>
+                        </>
+                      )
+                    })()}
                   </div>
                 ) : (
                   <div className="p-4 rounded-xl bg-[#0D121D] border border-[#1E2638] space-y-2 max-w-2xl">
@@ -762,32 +887,98 @@ export function StreamEditorPage({
                       }
                     />
                   </div>
-                  {isJSChallengeMode(draft.actionType) && (
-                    <>
-                      <div className="space-y-1.5">
-                        <label className="text-[12px] font-medium text-slate-400">
-                          Фоллбек-преленд (если загрузка дольше 1.8 сек)
-                        </label>
-                        <CustomSelect
-                          value={getJSFallbackLandingId(draft.actionType)}
-                          options={[
-                            { value: '', label: '— Стандартная кнопка «Продолжить →» —' },
-                            ...availableLandings.map((l) => ({ value: l.id, label: l.name })),
-                          ]}
-                          onChange={(lpId) =>
-                            setDraft({
-                              ...draft,
-                              actionType: lpId ? `js_challenge:${lpId}` : 'js_challenge',
-                            })
-                          }
-                        />
-                      </div>
-                      <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
-                        Быстрый авторедирект (~100–200 мс) + автоматический показ выбранного преленда при задержке &gt; 1.8 сек.
-                        Отсекает ботов без JS и headless-браузеры, собирает точные данные устройства и чистит Referer.
-                      </p>
-                    </>
-                  )}
+                  {isJSChallengeMode(draft.actionType) && (() => {
+                    const jsCfg = parseJSChallengeConfig(draft.actionType)
+                    return (
+                      <>
+                        <div className="space-y-1.5">
+                          <label className="text-[12px] font-medium text-slate-400">
+                            Фоллбек-преленд (если загрузка дольше 1.8 сек)
+                          </label>
+                          <CustomSelect
+                            value={jsCfg.fallbackLandingId}
+                            options={[
+                              { value: '', label: '— Стандартная кнопка «Продолжить →» —' },
+                              ...availableLandings.map((l) => ({ value: l.id, label: l.name })),
+                            ]}
+                            onChange={(lpId) =>
+                              setDraft({
+                                ...draft,
+                                actionType: buildJSChallengeActionType({ ...jsCfg, fallbackLandingId: lpId }),
+                              })
+                            }
+                          />
+                        </div>
+                        <div className="space-y-2 pt-2 border-t border-[#1E2638]">
+                          <label className="text-[12px] font-medium text-slate-400">
+                            При провале JS-проверки (боты / headless / без JS)
+                          </label>
+                          <CustomSelect
+                            value={jsCfg.failType}
+                            options={JS_FAIL_TYPE_OPTIONS}
+                            onChange={(ft) =>
+                              setDraft({
+                                ...draft,
+                                actionType: buildJSChallengeActionType({
+                                  ...jsCfg,
+                                  failType: ft as JSChallengeConfig['failType'],
+                                  failTarget: '',
+                                }),
+                              })
+                            }
+                          />
+                          {jsCfg.failType === 'landing' && (
+                            <CustomSelect
+                              value={jsCfg.failTarget}
+                              options={[
+                                { value: '', label: '— Выберите локальный White Page / Преленд —' },
+                                ...availableLandings.map((l) => ({ value: l.id, label: l.name })),
+                              ]}
+                              onChange={(target) =>
+                                setDraft({
+                                  ...draft,
+                                  actionType: buildJSChallengeActionType({ ...jsCfg, failTarget: target }),
+                                })
+                              }
+                            />
+                          )}
+                          {jsCfg.failType === 'offer' && (
+                            <CustomSelect
+                              value={jsCfg.failTarget}
+                              options={[
+                                { value: '', label: '— Выберите резервный оффер —' },
+                                ...availableOffers.map((o) => ({ value: o.id, label: o.name })),
+                              ]}
+                              onChange={(target) =>
+                                setDraft({
+                                  ...draft,
+                                  actionType: buildJSChallengeActionType({ ...jsCfg, failTarget: target }),
+                                })
+                              }
+                            />
+                          )}
+                          {jsCfg.failType === 'url' && (
+                            <input
+                              type="text"
+                              value={jsCfg.failTarget}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  actionType: buildJSChallengeActionType({ ...jsCfg, failTarget: e.target.value }),
+                                })
+                              }
+                              placeholder="https://example.com/white-page (поддерживаются {subid}, {sub_id_1})"
+                              className="w-full h-9 px-3 rounded-lg bg-[#111622] border border-[#2C3752] text-[12.5px] text-white placeholder-slate-500 focus:outline-none focus:border-[#3B82F6]"
+                            />
+                          )}
+                        </div>
+                        <p className="text-[11.5px] text-[#93C5FD]/90 leading-relaxed">
+                          Быстрый авторедирект (~100–200 мс) + автоматический показ выбранного преленда при задержке &gt; 1.8 сек.
+                          Боты без JS и headless-браузеры уходят по выбранному выше правилу.
+                        </p>
+                      </>
+                    )
+                  })()}
                 </div>
               </div>
             )}
