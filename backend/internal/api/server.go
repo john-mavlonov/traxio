@@ -820,9 +820,9 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 				for i := range logFilters {
 					switch logFilters[i].Field {
 					case "Регион":
-						logFilters[i].Aliases = geo.ExpandQueryAliases("region", logFilters[i].Value)
+						logFilters[i].Aliases = geo.ExpandAliases("region", logFilters[i].Value)
 					case "Город":
-						logFilters[i].Aliases = geo.ExpandQueryAliases("city", logFilters[i].Value)
+						logFilters[i].Aliases = geo.ExpandAliases("city", logFilters[i].Value)
 					}
 				}
 			}
