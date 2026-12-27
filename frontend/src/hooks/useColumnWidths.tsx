@@ -33,6 +33,8 @@ export function useColumnWidths(storageKey: string, defaults: Record<string, num
     }
   }, [storageKey, widths])
 
+  const hasCustomWidths = Object.keys(widths).length > 0
+
   const getWidth = useCallback(
     (colId: string, fallback?: number): number | undefined => {
       if (typeof widths[colId] === 'number') return widths[colId]
@@ -45,15 +47,44 @@ export function useColumnWidths(storageKey: string, defaults: Record<string, num
   const getColStyle = useCallback(
     (colId: string, fallback?: number): CSSProperties | undefined => {
       const w = getWidth(colId, fallback)
-      if (!w) return undefined
+      if (!w) {
+        // When table switches to table-fixed (after user resizes any column),
+        // ensure columns without an explicit width never collapse to 0px.
+        if (hasCustomWidths) {
+          return { width: '130px', minWidth: '130px', maxWidth: '130px' }
+        }
+        return undefined
+      }
       return { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }
     },
-    [getWidth],
+    [getWidth, hasCustomWidths],
+  )
+
+  const getTableClass = useCallback(
+    (extra = ''): string => {
+      const base = hasCustomWidths ? 'table-fixed w-max' : 'w-max min-w-full'
+      return extra ? `${base} ${extra}` : base
+    },
+    [hasCustomWidths],
   )
 
   const setWidth = useCallback((colId: string, px: number) => {
     const clamped = Math.max(56, Math.min(640, Math.round(px)))
     setWidths((prev) => ({ ...prev, [colId]: clamped }))
+  }, [])
+
+  const freezeWidths = useCallback((snapshot: Record<string, number>) => {
+    setWidths((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const [id, px] of Object.entries(snapshot)) {
+        if (typeof next[id] !== 'number' && Number.isFinite(px) && px > 0) {
+          next[id] = Math.max(56, Math.min(640, Math.round(px)))
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
   }, [])
 
   const resetWidth = useCallback((colId: string) => {
@@ -65,7 +96,21 @@ export function useColumnWidths(storageKey: string, defaults: Record<string, num
     })
   }, [])
 
-  return { widths, getWidth, getColStyle, setWidth, resetWidth }
+  const resetAll = useCallback(() => {
+    setWidths({})
+  }, [])
+
+  return {
+    widths,
+    hasCustomWidths,
+    getWidth,
+    getColStyle,
+    getTableClass,
+    setWidth,
+    freezeWidths,
+    resetWidth,
+    resetAll,
+  }
 }
 
 interface ResizeHandleProps {
@@ -73,9 +118,16 @@ interface ResizeHandleProps {
   currentWidth?: number
   onResize: (colId: string, nextWidth: number) => void
   onReset: (colId: string) => void
+  onFreeze?: (snapshot: Record<string, number>) => void
 }
 
-export function ColumnResizeHandle({ colId, currentWidth, onResize, onReset }: ResizeHandleProps) {
+export function ColumnResizeHandle({
+  colId,
+  currentWidth,
+  onResize,
+  onReset,
+  onFreeze,
+}: ResizeHandleProps) {
   const [dragging, setDragging] = useState(false)
 
   const onMouseDown = (e: React.MouseEvent<HTMLSpanElement>) => {
@@ -85,6 +137,25 @@ export function ColumnResizeHandle({ colId, currentWidth, onResize, onReset }: R
     const startX = e.clientX
     // Always start from the ACTUAL rendered width in DOM so the column never jumps on mousedown
     const startW = th ? th.getBoundingClientRect().width : (currentWidth ?? 140)
+
+    // Snapshot all sibling resizable columns in the same header row before dragging,
+    // so switching to table-fixed freezes every other column at its exact pixel width.
+    if (onFreeze && th?.parentElement) {
+      const snapshot: Record<string, number> = {}
+      const siblings = th.parentElement.children
+      for (let i = 0; i < siblings.length; i++) {
+        const cell = siblings[i] as HTMLElement
+        const handle = cell.querySelector<HTMLElement>('[data-resize-col]')
+        const siblingId = handle?.dataset.resizeCol
+        if (siblingId) {
+          snapshot[siblingId] = cell.getBoundingClientRect().width
+        }
+      }
+      if (Object.keys(snapshot).length > 0) {
+        onFreeze(snapshot)
+      }
+    }
+
     let moved = false
     setDragging(true)
 
@@ -121,6 +192,7 @@ export function ColumnResizeHandle({ colId, currentWidth, onResize, onReset }: R
     <span
       role="separator"
       aria-orientation="vertical"
+      data-resize-col={colId}
       onMouseDown={onMouseDown}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => {
@@ -130,10 +202,10 @@ export function ColumnResizeHandle({ colId, currentWidth, onResize, onReset }: R
       className="absolute top-0 right-0 h-full w-2.5 cursor-col-resize select-none z-20 flex items-center justify-end pr-0.5 group/resizer"
     >
       <span
-        className={`w-[2px] h-4 rounded-full transition-colors ${
+        className={`rounded-full transition-all ${
           dragging
-            ? 'bg-[#3B82F6] h-5'
-            : 'bg-transparent group-hover/resizer:bg-[#3B82F6]/80'
+            ? 'w-[2px] h-5 bg-[#3B82F6] shadow-[0_0_6px_rgba(59,130,246,0.6)]'
+            : 'w-[1px] h-4 bg-[#253047] group-hover/resizer:w-[2px] group-hover/resizer:h-5 group-hover/resizer:bg-[#3B82F6]'
         }`}
       />
     </span>

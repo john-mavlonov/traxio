@@ -209,7 +209,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-max min-w-full text-left border-collapse">
+          <table className={campColWidths.getTableClass('text-left border-collapse')}>
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                 <th
@@ -233,6 +233,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                     currentWidth={campColWidths.getWidth('name', 220)}
                     onResize={campColWidths.setWidth}
                     onReset={campColWidths.resetWidth}
+                    onFreeze={campColWidths.freezeWidths}
                   />
                 </th>
                 {selectedCols.map((colId) => {
@@ -271,6 +272,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                         currentWidth={w}
                         onResize={campColWidths.setWidth}
                         onReset={campColWidths.resetWidth}
+                        onFreeze={campColWidths.freezeWidths}
                       />
                     </th>
                   )

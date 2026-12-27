@@ -1004,7 +1004,7 @@ export function DashboardPage({
                         : 145
                     const nameW = topColWidths.getWidth(nameColId, defaultNameW) ?? defaultNameW
                     return (
-                  <table className="w-max min-w-full text-left border-collapse">
+                  <table className={topColWidths.getTableClass('text-left border-collapse')}>
                     <thead>
                       <tr className="border-b border-[#1E2638] text-[11px] font-medium text-slate-400 uppercase">
                         <th
@@ -1026,6 +1026,7 @@ export function DashboardPage({
                             currentWidth={nameW}
                             onResize={topColWidths.setWidth}
                             onReset={topColWidths.resetWidth}
+                            onFreeze={topColWidths.freezeWidths}
                           />
                         </th>
                         {preferences.topColumns.map((colKey) => {
@@ -1056,6 +1057,7 @@ export function DashboardPage({
                                 currentWidth={mw}
                                 onResize={topColWidths.setWidth}
                                 onReset={topColWidths.resetWidth}
+                                onFreeze={topColWidths.freezeWidths}
                               />
                             </th>
                           )
@@ -1152,7 +1154,7 @@ export function DashboardPage({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-max min-w-full text-left border-collapse">
+            <table className={recentColWidths.getTableClass('text-left border-collapse')}>
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase">
                   {preferences.recentClickColumns.map((col) => {
@@ -1169,6 +1171,7 @@ export function DashboardPage({
                           currentWidth={w}
                           onResize={recentColWidths.setWidth}
                           onReset={recentColWidths.resetWidth}
+                          onFreeze={recentColWidths.freezeWidths}
                         />
                       </th>
                     )
