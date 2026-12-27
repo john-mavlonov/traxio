@@ -330,14 +330,16 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 	// Optional Smart 302 with Client Hints:
 	// On first HTTPS visit from Chromium without high-entropy hints, issue a fast same-origin 302 with Accept-CH
 	// without recording a click so the 2nd hop arrives with exact Android model, OS version, and Form-Factors.
-	isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	// Note: browsers only send Sec-CH-UA in Secure Context (HTTPS/localhost), so Sec-CH-UA != "" itself guarantees HTTPS
+	// even if an upstream proxy didn't forward X-Forwarded-Proto.
+	chModel := strings.Trim(r.Header.Get("Sec-CH-UA-Model"), "\" \t")
+	chPlatVer := strings.Trim(r.Header.Get("Sec-CH-UA-Platform-Version"), "\" \t")
 	if camp.SmartCHRedirect &&
 		r.Method == http.MethodGet &&
 		chFlag == "" &&
-		isHTTPS &&
-		r.Header.Get("Sec-CH-UA") != "" &&
-		r.Header.Get("Sec-CH-UA-Model") == "" &&
-		r.Header.Get("Sec-CH-UA-Platform-Version") == "" {
+		strings.TrimSpace(r.Header.Get("Sec-CH-UA")) != "" &&
+		chModel == "" &&
+		chPlatVer == "" {
 		marker := "1"
 		if origRef := strings.TrimSpace(r.Header.Get("Referer")); origRef != "" {
 			marker = uuid.NewString()[:8]

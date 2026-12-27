@@ -764,7 +764,11 @@ func detectBrowser(ua, secCHUA, xrw, ref string) string {
 		strings.Contains(xrw, "nekox.messenger") ||
 		strings.Contains(xrw, "tw.nekomimi.nekogram") ||
 		strings.Contains(xrw, "org.telegram.plus") ||
-		strings.Contains(ref, "://t.me/") || strings.Contains(ref, "://web.telegram.org"):
+		strings.Contains(ref, "://t.me/") || strings.Contains(ref, "://web.telegram.org") ||
+		strings.Contains(ref, "android-app://org.telegram.") ||
+		strings.Contains(ref, "android-app://org.thunderdog.challegram") ||
+		strings.Contains(ref, "android-app://tw.nekomimi.nekogram") ||
+		strings.Contains(ref, "android-app://nekox.messenger"):
 		return "Telegram WebView"
 	case strings.Contains(ua, "snapchat/") || strings.Contains(xrw, "com.snapchat.android"):
 		return "Snapchat WebView"
