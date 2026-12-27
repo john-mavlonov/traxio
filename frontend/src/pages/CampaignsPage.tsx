@@ -209,12 +209,12 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-max min-w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                 <th
                   onClick={() => toggleSort('name')}
-                  style={{ width: `${campColWidths.getWidth('name', 220)}px`, maxWidth: `${campColWidths.getWidth('name', 220)}px` }}
+                  style={campColWidths.getColStyle('name', 220)}
                   className={`sticky left-0 z-10 overflow-hidden bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
                     sortCol === 'name' ? 'text-white' : 'hover:text-slate-200'
                   }`}
@@ -244,7 +244,7 @@ export function CampaignsPage({ campaigns, onOpenCampaign, onCreateCampaign, onR
                     <th
                       key={colId}
                       onClick={() => toggleSort(colId)}
-                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      style={campColWidths.getColStyle(colId)}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap cursor-pointer select-none transition-colors ${
                         col.align === 'right'
                           ? 'text-right'

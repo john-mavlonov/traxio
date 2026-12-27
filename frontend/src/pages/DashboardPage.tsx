@@ -592,11 +592,9 @@ export function DashboardPage({
                 className="bg-[#111622] border border-[#1E2638] rounded-xl p-3.5 sm:p-4 hover:border-[#2C3752] transition-colors min-w-0"
               >
                 <div className="flex items-start justify-between gap-2 min-w-0">
-                  <UiTooltip content={meta?.label ?? metricKey}>
-                    <span className="text-[12px] text-slate-400 font-medium leading-snug line-clamp-2">
-                      {meta?.label ?? metricKey}
-                    </span>
-                  </UiTooltip>
+                  <span className="text-[12px] text-slate-400 font-medium leading-snug line-clamp-2">
+                    {meta?.label ?? metricKey}
+                  </span>
                   {meta?.sublabel && (
                     <span className="hidden sm:inline text-[10px] font-mono text-slate-600 shrink-0 mt-0.5">
                       {meta.sublabel}
@@ -604,13 +602,11 @@ export function DashboardPage({
                   )}
                 </div>
                 <div className="mt-2 flex items-baseline justify-between gap-2 flex-wrap">
-                  <UiTooltip content={val.text}>
-                    <div
-                      className={`text-[19px] sm:text-[23px] font-bold tracking-tight tabular-nums leading-tight break-words ${colorClass}`}
-                    >
-                      {val.text}
-                    </div>
-                  </UiTooltip>
+                  <div
+                    className={`text-[19px] sm:text-[23px] font-bold tracking-tight tabular-nums leading-tight break-words ${colorClass}`}
+                  >
+                    {val.text}
+                  </div>
                   {deltaPct !== null && Math.abs(deltaPct) >= 0.5 && (
                     <UiTooltip content={`Было: ${prevText} → Стало: ${val.text} (к прошлому периоду)`}>
                       <span
@@ -1008,12 +1004,12 @@ export function DashboardPage({
                         : 145
                     const nameW = topColWidths.getWidth(nameColId, defaultNameW) ?? defaultNameW
                     return (
-                  <table className="w-full text-left border-collapse">
+                  <table className="w-max min-w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#1E2638] text-[11px] font-medium text-slate-400 uppercase">
                         <th
                           onClick={() => toggleTopSort(entityKey, '__name__')}
-                          style={{ width: `${nameW}px`, maxWidth: `${nameW}px` }}
+                          style={topColWidths.getColStyle(nameColId, defaultNameW)}
                           className="relative overflow-hidden py-2.5 px-4 whitespace-nowrap cursor-pointer select-none hover:text-white transition-colors"
                         >
                           <span className="inline-flex items-center gap-1 max-w-full">
@@ -1041,7 +1037,7 @@ export function DashboardPage({
                             <th
                               key={colKey}
                               onClick={() => toggleTopSort(entityKey, colKey)}
-                              style={mw ? { width: `${mw}px`, maxWidth: `${mw}px` } : undefined}
+                              style={topColWidths.getColStyle(colKey)}
                               className={`relative overflow-hidden py-2.5 px-2.5 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
                                 isSorted ? 'text-white' : 'hover:text-slate-200'
                               }`}
@@ -1156,7 +1152,7 @@ export function DashboardPage({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-max min-w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase">
                   {preferences.recentClickColumns.map((col) => {
@@ -1164,7 +1160,7 @@ export function DashboardPage({
                     return (
                       <th
                         key={col}
-                        style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                        style={recentColWidths.getColStyle(col)}
                         className="relative overflow-hidden py-2.5 px-3.5 whitespace-nowrap select-none"
                       >
                         <TableHeaderLabel label={recentColLabelMap.get(col) ?? col} />

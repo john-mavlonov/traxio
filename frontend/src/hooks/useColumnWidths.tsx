@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 
 /**
- * Persists user-resized column widths in localStorage and provides drag-to-resize handlers
- * for table headers (<th>). Double-click a handle to reset that column to its default width.
+ * Persists user-resized column widths in localStorage and provides Excel-like drag-to-resize
+ * handlers for table headers (<th>). Double-click a handle to reset that column to its default width.
  */
 export function useColumnWidths(storageKey: string, defaults: Record<string, number> = {}) {
   const [widths, setWidths] = useState<Record<string, number>>(() => {
@@ -42,8 +42,17 @@ export function useColumnWidths(storageKey: string, defaults: Record<string, num
     [widths],
   )
 
+  const getColStyle = useCallback(
+    (colId: string, fallback?: number): CSSProperties | undefined => {
+      const w = getWidth(colId, fallback)
+      if (!w) return undefined
+      return { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }
+    },
+    [getWidth],
+  )
+
   const setWidth = useCallback((colId: string, px: number) => {
-    const clamped = Math.max(64, Math.min(540, Math.round(px)))
+    const clamped = Math.max(56, Math.min(640, Math.round(px)))
     setWidths((prev) => ({ ...prev, [colId]: clamped }))
   }, [])
 
@@ -56,7 +65,7 @@ export function useColumnWidths(storageKey: string, defaults: Record<string, num
     })
   }, [])
 
-  return { widths, getWidth, setWidth, resetWidth }
+  return { widths, getWidth, getColStyle, setWidth, resetWidth }
 }
 
 interface ResizeHandleProps {
@@ -74,19 +83,32 @@ export function ColumnResizeHandle({ colId, currentWidth, onResize, onReset }: R
     e.stopPropagation()
     const th = e.currentTarget.parentElement
     const startX = e.clientX
-    const startW = currentWidth ?? th?.getBoundingClientRect().width ?? 140
+    // Always start from the ACTUAL rendered width in DOM so the column never jumps on mousedown
+    const startW = th ? th.getBoundingClientRect().width : (currentWidth ?? 140)
+    let moved = false
     setDragging(true)
 
     const onMove = (ev: MouseEvent) => {
       const delta = ev.clientX - startX
+      if (Math.abs(delta) > 2) moved = true
       onResize(colId, startW + delta)
     }
+
     const onUp = () => {
       setDragging(false)
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
+      if (moved) {
+        // Suppress the trailing click event on <th> so releasing a drag never triggers column sorting
+        const swallowClick = (ev: MouseEvent) => {
+          ev.preventDefault()
+          ev.stopPropagation()
+        }
+        window.addEventListener('click', swallowClick, true)
+        window.setTimeout(() => window.removeEventListener('click', swallowClick, true), 60)
+      }
     }
 
     document.body.style.cursor = 'col-resize'
@@ -105,13 +127,13 @@ export function ColumnResizeHandle({ colId, currentWidth, onResize, onReset }: R
         e.stopPropagation()
         onReset(colId)
       }}
-      className={`absolute top-0 right-0 h-full w-2 -mr-1 cursor-col-resize select-none z-20 flex items-center justify-center group/resizer`}
+      className="absolute top-0 right-0 h-full w-2.5 cursor-col-resize select-none z-20 flex items-center justify-end pr-0.5 group/resizer"
     >
       <span
         className={`w-[2px] h-4 rounded-full transition-colors ${
           dragging
-            ? 'bg-[#3B82F6] h-full'
-            : 'bg-transparent group-hover/resizer:bg-[#3B82F6]/70'
+            ? 'bg-[#3B82F6] h-5'
+            : 'bg-transparent group-hover/resizer:bg-[#3B82F6]/80'
         }`}
       />
     </span>

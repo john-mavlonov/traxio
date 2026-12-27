@@ -174,7 +174,7 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-[13px]">
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
@@ -191,7 +191,7 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
                   return (
                     <th
                       key={id}
-                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      style={w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
@@ -465,7 +465,7 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-[13px]">
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
@@ -482,7 +482,7 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
                   return (
                     <th
                       key={id}
-                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      style={w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
@@ -735,7 +735,7 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-visible">
         <div className="overflow-x-auto overflow-y-visible">
-          <table className="w-full text-left border-collapse text-[13px]">
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11.5px] text-slate-400 uppercase">
                 <th className="relative py-3 px-5 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('domain', 210)}px`, maxWidth: `${domColWidths.getWidth('domain', 210)}px` }}>
@@ -944,7 +944,7 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-[13px]">
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
@@ -961,7 +961,7 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
                   return (
                     <th
                       key={id}
-                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      style={w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
@@ -1164,7 +1164,7 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-[13px]">
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
@@ -1181,7 +1181,7 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
                   return (
                     <th
                       key={id}
-                      style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                      style={w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
@@ -1730,7 +1730,7 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
           <h3 className="text-[14px] font-semibold text-white">Журнал аудита действий</h3>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-[12.5px]">
+          <table className="w-max min-w-full text-left border-collapse text-[12.5px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th className="relative py-2.5 px-4 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('time', 135)}px` }}>

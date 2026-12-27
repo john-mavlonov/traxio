@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { Tooltip } from './Tooltip'
 
 /**
@@ -26,7 +27,7 @@ interface TruncatedCellProps {
 
 /**
  * Single-line truncated table cell with our styled Tooltip on hover/tap
- * whenever the value is long or compacted. Prevents long values from stretching columns.
+ * ONLY when the value is compacted or actually clipped (scrollWidth > clientWidth).
  */
 export function TruncatedCell({
   text,
@@ -35,29 +36,38 @@ export function TruncatedCell({
   maxWidthClass = 'max-w-[170px]',
   className = '',
   mono = false,
-  tooltipThreshold = 18,
 }: TruncatedCellProps) {
   const raw = (text ?? '').trim()
+  const spanRef = useRef<HTMLSpanElement>(null)
+  const [clipped, setClipped] = useState(false)
+
   if (!raw || raw === '—') {
     return <span className="text-slate-500">—</span>
   }
   const shown = display ?? raw
-  const needsTooltip = shown !== raw || raw.length > tooltipThreshold
+  const isCompacted = shown !== raw
 
-  const span = (
-    <span
-      className={`block truncate ${mono ? 'font-mono' : ''} ${maxWidth ? '' : maxWidthClass} ${className}`}
-      style={maxWidth ? { maxWidth: `${maxWidth}px` } : undefined}
-    >
-      {shown}
-    </span>
-  )
-
-  if (!needsTooltip) return span
+  const checkClipped = () => {
+    const el = spanRef.current
+    if (el) {
+      setClipped(el.scrollWidth > el.clientWidth + 1)
+    }
+  }
 
   return (
-    <Tooltip content={<span className="break-all font-mono text-[11.5px]">{raw}</span>} className="max-w-full min-w-0">
-      {span}
+    <Tooltip
+      content={<span className="break-all font-mono text-[11.5px]">{raw}</span>}
+      disabled={!isCompacted && !clipped}
+      className="max-w-full min-w-0"
+    >
+      <span
+        ref={spanRef}
+        onMouseEnter={checkClipped}
+        className={`block truncate ${mono ? 'font-mono' : ''} ${maxWidth ? '' : maxWidthClass} ${className}`}
+        style={maxWidth ? { maxWidth: `${maxWidth}px` } : undefined}
+      >
+        {shown}
+      </span>
     </Tooltip>
   )
 }
@@ -69,16 +79,27 @@ interface TableHeaderLabelProps {
 }
 
 /**
- * Truncatable table header label that shows our styled Tooltip with the full column name
- * (especially helpful when headers are abbreviated or columns are narrowed by dragging).
+ * Truncatable table header label that shows our styled Tooltip ONLY when
+ * the label is abbreviated (fullLabel !== label) OR actually truncated (scrollWidth > clientWidth).
  */
 export function TableHeaderLabel({ label, fullLabel, className = '' }: TableHeaderLabelProps) {
   const full = fullLabel || label
-  const span = <span className={`block max-w-full truncate ${className}`}>{label}</span>
-  if (full === label && label.length <= 8) return span
+  const isAbbreviated = full !== label
+  const spanRef = useRef<HTMLSpanElement>(null)
+  const [clipped, setClipped] = useState(false)
+
+  const checkClipped = () => {
+    const el = spanRef.current
+    if (el) {
+      setClipped(el.scrollWidth > el.clientWidth + 1)
+    }
+  }
+
   return (
-    <Tooltip content={full} className="max-w-full min-w-0">
-      {span}
+    <Tooltip content={full} disabled={!isAbbreviated && !clipped} className="max-w-full min-w-0">
+      <span ref={spanRef} onMouseEnter={checkClipped} className={`block max-w-full truncate ${className}`}>
+        {label}
+      </span>
     </Tooltip>
   )
 }

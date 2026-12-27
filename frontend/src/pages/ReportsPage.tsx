@@ -989,12 +989,12 @@ export function ReportsPage({
       {/* Report Table */}
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-max min-w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                 <th
                   onClick={() => toggleSort('group')}
-                  style={{ width: `${reportColWidths.getWidth('group', 260)}px`, maxWidth: `${reportColWidths.getWidth('group', 260)}px` }}
+                  style={reportColWidths.getColStyle('group', 260)}
                   className={`sticky left-0 z-10 overflow-hidden bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 text-left whitespace-nowrap cursor-pointer select-none transition-colors ${
                     sortCol === 'group' ? 'text-white' : 'hover:text-slate-200'
                   }`}
@@ -1024,7 +1024,7 @@ export function ReportsPage({
                     <th
                       key={colId}
                       onClick={() => toggleSort(colId as keyof ReportRow)}
-                      style={cw ? { width: `${cw}px`, maxWidth: `${cw}px` } : undefined}
+                      style={reportColWidths.getColStyle(colId)}
                       className={`relative overflow-hidden py-3 px-3 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
                         isSorted ? 'text-white' : 'hover:text-slate-200'
                       }`}
@@ -1088,11 +1088,10 @@ export function ReportsPage({
                       </td>
                       {selectedCols.map((colId) => {
                         const cell = formatCell(colId, r)
-                        const cw = reportColWidths.getWidth(colId)
                         return (
                           <td
                             key={colId}
-                            style={cw ? { width: `${cw}px`, maxWidth: `${cw}px` } : undefined}
+                            style={reportColWidths.getColStyle(colId)}
                             className={`py-3 px-3 text-right whitespace-nowrap overflow-hidden text-ellipsis ${cell.cls}`}
                           >
                             {cell.text}

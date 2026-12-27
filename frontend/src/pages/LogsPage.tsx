@@ -802,7 +802,7 @@ export function LogsPage({
           )}
           <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-[12.5px]">
+            <table className="w-max min-w-full text-left border-collapse text-[12.5px]">
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                   <th className="relative py-3 px-4 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('time', 135)}px`, maxWidth: `${convColWidths.getWidth('time', 135)}px` }}>
@@ -953,7 +953,7 @@ export function LogsPage({
       ) : viewMode === 'postbacks' ? (
         <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-[12.5px]">
+            <table className="w-max min-w-full text-left border-collapse text-[12.5px]">
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                   <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('time', 135)}px`, maxWidth: `${pbColWidths.getWidth('time', 135)}px` }}>
@@ -1240,7 +1240,7 @@ export function LogsPage({
 
           <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-max min-w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                     {selectedCols.map((colId) => {
@@ -1250,7 +1250,7 @@ export function LogsPage({
                       return (
                         <th
                           key={colId}
-                          style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
+                          style={logColWidths.getColStyle(colId)}
                           className={`relative overflow-hidden py-3 px-3 whitespace-nowrap select-none ${
                             col.align === 'right' ? 'text-right' : 'text-left'
                           }`}
