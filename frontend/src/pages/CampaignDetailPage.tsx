@@ -37,6 +37,7 @@ interface CampaignDetailPageProps {
     costModel: string
     costValue: number
     status: string
+    smartChRedirect?: boolean
     parameters: CampaignParameter[]
   }) => void
   onDeleteCampaign: () => void
@@ -125,6 +126,7 @@ export function CampaignDetailPage({
   const [editCostModel, setEditCostModel] = useState('cpc')
   const [editCostValue, setEditCostValue] = useState(String((campaign as any).costValue ?? 0))
   const [editStatus, setEditStatus] = useState(campaign.status || 'active')
+  const [editSmartCH, setEditSmartCH] = useState(Boolean(campaign.smartChRedirect))
   const [editParams, setEditParams] = useState<CampaignParameter[]>(
     Array.isArray(campaign.parameters) ? campaign.parameters : [],
   )
@@ -477,6 +479,35 @@ export function CampaignDetailPage({
             </div>
           </div>
 
+          {/* Optional Smart 302 with Client Hints */}
+          <div className="flex items-start justify-between gap-4 p-3.5 rounded-xl bg-[#0D121D] border border-[#1E2638]">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-[13px] font-medium text-white">
+                Умный 302 с Client Hints (модель Android и версия ОС на 1-м визите)
+              </div>
+              <p className="text-[11.5px] text-slate-400 leading-relaxed">
+                Для Chromium по HTTPS делает быстрый промежуточный 302 с <span className="font-mono text-slate-300">Accept-CH</span> без
+                двойного учёта клика, чтобы получить точную модель телефона, реальную версию Android/Chrome и форм-фактор.
+                iPhone/Safari, Firefox и повторные визиты проходят без доп. хопа.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={editSmartCH}
+              onClick={() => setEditSmartCH((v) => !v)}
+              className={`relative shrink-0 mt-0.5 inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
+                editSmartCH ? 'bg-[#3B82F6]' : 'bg-[#1E2638] border border-[#2C3752]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  editSmartCH ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* Compact Campaign Parameters (only added items shown, + Add button) */}
           <div className="pt-3 border-t border-[#1E2638] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -603,6 +634,7 @@ export function CampaignDetailPage({
                   costModel: editCostModel,
                   costValue: parseFloat(editCostValue) || 0,
                   status: editStatus,
+                  smartChRedirect: editSmartCH,
                   parameters: editParams.filter((p) => p.param.trim() !== ''),
                 })
                 setShowSettings(false)

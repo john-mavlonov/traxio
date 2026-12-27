@@ -102,6 +102,7 @@ export interface Campaign {
   domain: string
   source: string
   status: 'active' | 'paused' | 'warning'
+  smartChRedirect?: boolean
   parameters?: CampaignParameter[]
   clicks: number
   uniqueClicks: number

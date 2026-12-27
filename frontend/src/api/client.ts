@@ -215,6 +215,7 @@ export const api = {
       costModel: string
       costValue: number
       status: string
+      smartChRedirect?: boolean
       parameters?: { key: string; name: string; param: string; placeholder: string }[]
     },
   ) =>

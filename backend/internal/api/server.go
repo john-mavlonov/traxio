@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -29,6 +30,13 @@ import (
 	"traxio/internal/postback"
 )
 
+type chRefererEntry struct {
+	Referer   string
+	CreatedAt time.Time
+}
+
+const acceptCHHeaderValue = "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Form-Factors"
+
 type Server struct {
 	cfg           *config.Config
 	store         *db.Store
@@ -40,6 +48,8 @@ type Server struct {
 	instanceID    string
 	updateCache   UpdateCache
 	frontendProxy *httputil.ReverseProxy
+	chRefMu       sync.Mutex
+	chRefMap      map[string]chRefererEntry
 }
 
 func NewServer(
@@ -64,6 +74,7 @@ func NewServer(
 		analytics:     anSvc,
 		instanceID:    uuid.NewString(),
 		frontendProxy: httputil.NewSingleHostReverseProxy(feURL),
+		chRefMap:      make(map[string]chRefererEntry),
 	}
 	s.setupRoutes()
 	return s
@@ -290,18 +301,75 @@ func (s *Server) handleTrackClick(w http.ResponseWriter, r *http.Request) {
 	}
 
 	alias := chi.URLParam(r, "alias")
-	token := r.URL.Query().Get("token")
+	q := r.URL.Query()
+	chFlag := strings.TrimSpace(q.Get("_ch"))
+	if chFlag != "" {
+		// Strip internal _ch marker before routing so it never leaks to offers or logs
+		q.Del("_ch")
+		r.URL.RawQuery = q.Encode()
+		if chFlag != "1" && strings.TrimSpace(r.Header.Get("Referer")) == "" {
+			s.chRefMu.Lock()
+			if ent, ok := s.chRefMap[chFlag]; ok {
+				delete(s.chRefMap, chFlag)
+				if time.Since(ent.CreatedAt) <= 15*time.Second && ent.Referer != "" {
+					r.Header.Set("Referer", ent.Referer)
+				}
+			}
+			s.chRefMu.Unlock()
+		}
+	}
+
+	token := q.Get("token")
 	camp, snap := s.engine.ResolveCampaign(alias, token, r.Host)
 	if camp == nil {
 		http.NotFound(w, r)
 		return
 	}
 
+	// Optional Smart 302 with Client Hints:
+	// On first HTTPS visit from Chromium without high-entropy hints, issue a fast same-origin 302 with Accept-CH
+	// without recording a click so the 2nd hop arrives with exact Android model, OS version, and Form-Factors.
+	isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if camp.SmartCHRedirect &&
+		r.Method == http.MethodGet &&
+		chFlag == "" &&
+		isHTTPS &&
+		r.Header.Get("Sec-CH-UA") != "" &&
+		r.Header.Get("Sec-CH-UA-Model") == "" &&
+		r.Header.Get("Sec-CH-UA-Platform-Version") == "" {
+		marker := "1"
+		if origRef := strings.TrimSpace(r.Header.Get("Referer")); origRef != "" {
+			marker = uuid.NewString()[:8]
+			s.chRefMu.Lock()
+			if len(s.chRefMap) > 5000 {
+				for k, v := range s.chRefMap {
+					if time.Since(v.CreatedAt) > 15*time.Second {
+						delete(s.chRefMap, k)
+					}
+				}
+			}
+			s.chRefMap[marker] = chRefererEntry{Referer: origRef, CreatedAt: time.Now()}
+			s.chRefMu.Unlock()
+		}
+		nextQ := r.URL.Query()
+		nextQ.Set("_ch", marker)
+		nextURL := r.URL.Path
+		if nextURL == "" {
+			nextURL = "/"
+		}
+		nextURL += "?" + nextQ.Encode()
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+		w.Header().Set("Accept-CH", acceptCHHeaderValue)
+		w.Header().Set("Vary", "Sec-CH-UA, Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Form-Factors")
+		http.Redirect(w, r, nextURL, http.StatusFound)
+		return
+	}
+
 	res := s.engine.ProcessClick(r.Context(), r, camp, snap)
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
-	// Passive Accept-CH only (never Critical-CH, which forces Chrome to discard the 1st response and double-request!)
-	w.Header().Set("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List")
+	w.Header().Set("Accept-CH", acceptCHHeaderValue)
 
 	// Execute routing result
 	if res.Landing != nil && (res.SchemaType == "landings_offers" || res.ActionType == "local_whitepage") {

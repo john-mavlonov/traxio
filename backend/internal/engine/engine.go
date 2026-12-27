@@ -158,7 +158,7 @@ func (e *Engine) ReloadSnapshot(ctx context.Context) error {
 	// Load Campaigns (exclude paused and archived so paused campaigns immediately stop serving traffic)
 	campMap := map[string]*models.Campaign{}
 	cRows, err := e.store.PG.Query(ctx, `
-		SELECT id, name, alias, token, domain_name, source_name, cost_model, cost_value, status, COALESCE(parameters_json, '[]'::jsonb)
+		SELECT id, name, alias, token, domain_name, source_name, cost_model, cost_value, status, COALESCE(smart_ch_redirect, FALSE), COALESCE(parameters_json, '[]'::jsonb)
 		FROM campaigns WHERE status NOT IN ('paused', 'archived')`)
 	if err != nil {
 		return err
@@ -167,7 +167,7 @@ func (e *Engine) ReloadSnapshot(ctx context.Context) error {
 	for cRows.Next() {
 		c := &models.Campaign{}
 		var paramsRaw []byte
-		if err := cRows.Scan(&c.ID, &c.Name, &c.Alias, &c.Token, &c.Domain, &c.Source, &c.CostModel, &c.CostValue, &c.Status, &paramsRaw); err == nil {
+		if err := cRows.Scan(&c.ID, &c.Name, &c.Alias, &c.Token, &c.Domain, &c.Source, &c.CostModel, &c.CostValue, &c.Status, &c.SmartCHRedirect, &paramsRaw); err == nil {
 			_ = json.Unmarshal(paramsRaw, &c.Parameters)
 			campMap[c.ID] = c
 			s.ByAlias[c.Alias] = c

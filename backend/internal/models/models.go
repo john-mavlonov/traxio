@@ -67,8 +67,9 @@ type Campaign struct {
 	Source       string              `json:"source"`
 	CostModel    string              `json:"costModel"`
 	CostValue    float64             `json:"costValue"`
-	Status       string              `json:"status"`
-	Parameters   []CampaignParameter `json:"parameters"`
+	Status          string              `json:"status"`
+	SmartCHRedirect bool                `json:"smartChRedirect"`
+	Parameters      []CampaignParameter `json:"parameters"`
 	Streams      []Stream            `json:"streams"`
 	Clicks       uint64   `json:"clicks"`
 	UniqueClicks uint64   `json:"uniqueClicks"`

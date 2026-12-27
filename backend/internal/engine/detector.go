@@ -561,6 +561,20 @@ func (d *Detector) Detect(r *http.Request) DetectedContext {
 		ctx.Browser = detectBrowser(uaLower, strings.ToLower(r.Header.Get("Sec-CH-UA")), strings.ToLower(ctx.XRequestedWith), strings.ToLower(ref))
 		ctx.BrowserVersion = detectBrowserVersion(r, ua, ctx.Browser)
 		ctx.DeviceType = detectDeviceType(uaLower, ctx.OS)
+		if ff := strings.ToLower(r.Header.Get("Sec-CH-UA-Form-Factors")); ff != "" {
+			switch {
+			case strings.Contains(ff, "watch"):
+				ctx.DeviceType = "Носимые"
+			case strings.Contains(ff, "tablet"):
+				ctx.DeviceType = "Планшеты"
+			case strings.Contains(ff, "mobile"):
+				ctx.DeviceType = "Мобильные"
+			case strings.Contains(ff, "automotive") || strings.Contains(ff, "xr"):
+				// keep UA detection or fallback
+			case strings.Contains(ff, "desktop") && (ctx.DeviceType == UnknownValue || ctx.DeviceType == "Десктоп"):
+				ctx.DeviceType = "Десктоп"
+			}
+		}
 		if ctx.DeviceType == UnknownValue {
 			switch strings.TrimSpace(r.Header.Get("Sec-CH-UA-Mobile")) {
 			case "?1":
