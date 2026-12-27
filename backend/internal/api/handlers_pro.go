@@ -364,12 +364,16 @@ func (s *Server) handleSimulateClick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var alias string
-	if err := s.store.PG.QueryRow(r.Context(), `SELECT alias FROM campaigns WHERE id=$1`, campID).Scan(&alias); err != nil {
+	var alias, campStatus string
+	if err := s.store.PG.QueryRow(r.Context(), `SELECT alias, status FROM campaigns WHERE id=$1`, campID).Scan(&alias, &campStatus); err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Кампания не найдена"})
 		return
 	}
-	camp, _ := s.engine.ResolveCampaign(alias, "", "")
+	if campStatus == "paused" || campStatus == "archived" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Кампания на паузе — клики по ней не обрабатываются"})
+		return
+	}
+	camp, snap := s.engine.ResolveCampaign(alias, "", "")
 	if camp == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Кампания не активна в движке"})
 		return
@@ -393,6 +397,13 @@ func (s *Server) handleSimulateClick(w http.ResponseWriter, r *http.Request) {
 	}
 
 	det := s.engine.Detector().Detect(fakeReq)
+	if banned, reason := s.engine.IsIPBanned(r.Context(), det.IP); banned {
+		det.IsBot = true
+		det.RiskScore = 100
+		det.BotReason = "IP в Honeypot бан-листе: " + reason
+	}
+	tzOffMin := s.engine.GetSystemTZOffsetMin(r.Context())
+
 	type stepResult struct {
 		StreamID   string `json:"streamId"`
 		StreamName string `json:"streamName"`
@@ -408,16 +419,29 @@ func (s *Server) handleSimulateClick(w http.ResponseWriter, r *http.Request) {
 			steps = append(steps, stepResult{StreamID: st.ID, StreamName: st.Name, StreamType: st.Type, Matched: false, Reason: "Поток отключён"})
 			continue
 		}
+		if st.Type == "regular" && st.Weight <= 0 {
+			steps = append(steps, stepResult{StreamID: st.ID, StreamName: st.Name, StreamType: st.Type, Matched: false, Reason: "Вес потока 0%"})
+			continue
+		}
 		ok, reason := engine.EvaluateStreamFilters(r.Context(), s.store.Redis, st, engine.EvalInput{
 			Detected:         det,
 			Query:            fakeReq.URL.Query(),
+			Campaign:         camp,
 			CampaignID:       camp.ID,
 			StreamID:         st.ID,
 			IsUniqueCampaign: true,
 			IsUniqueStream:   true,
 			IsUniqueGlobal:   true,
 			GeoIndex:         s.engine.GeoIndex(),
+			TZOffsetMin:      tzOffMin,
 		})
+		if ok && st.SchemaType == "landings_offers" && len(st.Offers) > 0 && snap != nil {
+			avail := s.engine.FilterOffersByCap(r.Context(), st.Offers, snap)
+			if len(avail) == 0 {
+				ok = false
+				reason = "Все офферы потока неактивны или достигли Daily Cap"
+			}
+		}
 		sr := stepResult{StreamID: st.ID, StreamName: st.Name, StreamType: st.Type, Matched: ok, Reason: reason}
 		steps = append(steps, sr)
 		if ok && winner == nil {

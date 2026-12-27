@@ -51,6 +51,7 @@ type Engine struct {
 
 	pendingJSMu sync.Mutex
 	pendingJS   map[string]*PendingJSChallenge
+	verifiedJS  map[string]VerifiedJSEntry
 
 	lpTelMu sync.Mutex
 	lpTel   map[string]PendingLPTelemetry
@@ -66,6 +67,7 @@ func New(store *db.Store, detector *Detector) *Engine {
 		clickCh:    make(chan models.ClickEvent, 8192),
 		subs:       make(map[chan models.ClickEvent]struct{}),
 		pendingJS:  make(map[string]*PendingJSChallenge),
+		verifiedJS: make(map[string]VerifiedJSEntry),
 		lpTel:      make(map[string]PendingLPTelemetry),
 		verifiedFb: make(map[string]VerifiedFallbackEntry),
 	}
@@ -153,11 +155,11 @@ func (e *Engine) ReloadSnapshot(ctx context.Context) error {
 		}
 	}
 
-	// Load Campaigns
+	// Load Campaigns (exclude paused and archived so paused campaigns immediately stop serving traffic)
 	campMap := map[string]*models.Campaign{}
 	cRows, err := e.store.PG.Query(ctx, `
 		SELECT id, name, alias, token, domain_name, source_name, cost_model, cost_value, status, COALESCE(parameters_json, '[]'::jsonb)
-		FROM campaigns WHERE status != 'archived'`)
+		FROM campaigns WHERE status NOT IN ('paused', 'archived')`)
 	if err != nil {
 		return err
 	}
@@ -316,6 +318,9 @@ func (e *Engine) ProcessClick(ctx context.Context, r *http.Request, camp *models
 	for i := range camp.Streams {
 		st := &camp.Streams[i]
 		if !st.Active {
+			continue
+		}
+		if st.Type == "regular" && st.Weight <= 0 {
 			continue
 		}
 		// Check uniqueness WITHOUT marking Redis so non-matching streams never pollute uniqueness keys!
@@ -627,11 +632,22 @@ func (e *Engine) IsOfferCapReached(ctx context.Context, offerID string, dailyCap
 	return count >= dailyCap
 }
 
+func (e *Engine) GetSystemTZOffsetMin(ctx context.Context) int {
+	return e.getSystemTZOffsetMin(ctx)
+}
+
+func (e *Engine) FilterOffersByCap(ctx context.Context, items []models.StreamOfferItem, snap *Snapshot) []models.StreamOfferItem {
+	return e.filterOffersByCap(ctx, items, snap)
+}
+
 func (e *Engine) filterOffersByCap(ctx context.Context, items []models.StreamOfferItem, snap *Snapshot) []models.StreamOfferItem {
 	out := make([]models.StreamOfferItem, 0, len(items))
 	for _, it := range items {
 		of, ok := snap.Offers[it.OfferID]
 		if !ok {
+			continue
+		}
+		if of.Status != "" && of.Status != "active" {
 			continue
 		}
 		if of.DailyCap > 0 && e.IsOfferCapReached(ctx, of.ID, of.DailyCap) {
@@ -661,15 +677,41 @@ func (e *Engine) clickBatchWorker(ctx context.Context) {
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 	batch := make([]models.ClickEvent, 0, 512)
+	var nextRetryAt time.Time
 
 	flush := func() {
 		if len(batch) == 0 {
 			return
 		}
-		if err := e.insertClicksBatch(ctx, batch); err != nil {
-			log.Printf("clickhouse batch insert error (%d rows): %v", len(batch), err)
+		if !nextRetryAt.IsZero() && time.Now().Before(nextRetryAt) && ctx.Err() == nil {
+			return
 		}
-		batch = batch[:0]
+		var lastErr error
+		backoffs := []time.Duration{0, 500 * time.Millisecond, 1500 * time.Millisecond}
+		for attempt, wait := range backoffs {
+			if wait > 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+				}
+			}
+			if err := e.insertClicksBatch(ctx, batch); err == nil {
+				batch = batch[:0]
+				nextRetryAt = time.Time{}
+				return
+			} else {
+				lastErr = err
+				log.Printf("clickhouse batch insert error (attempt %d/%d, %d rows): %v", attempt+1, len(backoffs), len(batch), err)
+			}
+		}
+		nextRetryAt = time.Now().Add(5 * time.Second)
+		// Retain failed batch in memory for next tick instead of dropping clicks (cap at 10,000 to bound RAM)
+		if len(batch) > 10000 {
+			dropped := len(batch) - 10000
+			log.Printf("clickhouse buffer overflow: dropping %d oldest clicks (last err: %v)", dropped, lastErr)
+			batch = append(batch[:0], batch[dropped:]...)
+		}
 	}
 
 	for {

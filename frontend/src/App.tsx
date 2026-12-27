@@ -517,7 +517,7 @@ export function App() {
         position: nextPos,
         name: `Поток #${nextPos}`,
         type: 'regular',
-        active: true,
+        active: false,
         weight: 100,
         schemaType: 'landings_offers',
         actionType: 'redirect_302',
@@ -532,6 +532,7 @@ export function App() {
         ),
       )
       setEditingStreamId(created.id)
+      showToast('Создан черновик потока (отключён) — включите его после настройки', 'info')
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Ошибка создания потока', 'error')
     }
@@ -555,43 +556,55 @@ export function App() {
     }
   }
 
-  const handleToggleStream = (streamId: string) => {
+  const handleToggleStream = async (streamId: string) => {
     if (!selectedCampaign) return
     const target = selectedCampaign.streams.find((s) => s.id === streamId)
     if (!target) return
-    api.updateStream(streamId, { ...target, active: !target.active }).catch(() => {})
-    setCampaigns((prev) =>
-      prev.map((c) =>
-        c.id === selectedCampaign.id
-          ? {
-              ...c,
-              streams: c.streams.map((s) =>
-                s.id === streamId ? { ...s, active: !s.active } : s,
-              ),
-            }
-          : c,
-      ),
-    )
+    try {
+      await api.updateStream(streamId, { ...target, active: !target.active })
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === selectedCampaign.id
+            ? {
+                ...c,
+                streams: c.streams.map((s) =>
+                  s.id === streamId ? { ...s, active: !s.active } : s,
+                ),
+              }
+            : c,
+        ),
+      )
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ошибка переключения потока', 'error')
+    }
   }
 
-  const handleDeleteStream = (streamId: string) => {
+  const handleDeleteStream = async (streamId: string) => {
     if (!selectedCampaign) return
-    api.deleteStream(streamId).catch(() => {})
-    setCampaigns((prev) =>
-      prev.map((c) =>
-        c.id === selectedCampaign.id
-          ? { ...c, streams: c.streams.filter((s) => s.id !== streamId) }
-          : c,
-      ),
-    )
-    showToast('Поток удалён', 'warning')
+    try {
+      await api.deleteStream(streamId)
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === selectedCampaign.id
+            ? { ...c, streams: c.streams.filter((s) => s.id !== streamId) }
+            : c,
+        ),
+      )
+      showToast('Поток удалён', 'warning')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ошибка удаления потока', 'error')
+    }
   }
 
   const handleCloneStream = async (streamId: string) => {
     if (!selectedCampaign) return
-    await api.cloneStream(streamId).catch(() => {})
-    syncAll()
-    showToast('Поток клонирован', 'success')
+    try {
+      await api.cloneStream(streamId)
+      syncAll()
+      showToast('Поток клонирован', 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ошибка клонирования потока', 'error')
+    }
   }
 
   const handleReorderStreams = async (streamIds: string[]) => {

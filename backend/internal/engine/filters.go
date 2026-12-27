@@ -425,10 +425,63 @@ func checkClickLimit(ctx context.Context, rdb *redis.Client, streamID, raw strin
 	return cur < limit
 }
 
+var weekdayAliases = map[string]time.Weekday{
+	"пн": time.Monday, "пон": time.Monday, "понедельник": time.Monday, "mon": time.Monday, "monday": time.Monday,
+	"вт": time.Tuesday, "вто": time.Tuesday, "вторник": time.Tuesday, "tue": time.Tuesday, "tues": time.Tuesday, "tuesday": time.Tuesday,
+	"ср": time.Wednesday, "сре": time.Wednesday, "среда": time.Wednesday, "wed": time.Wednesday, "wednesday": time.Wednesday,
+	"чт": time.Thursday, "чет": time.Thursday, "четверг": time.Thursday, "thu": time.Thursday, "thur": time.Thursday, "thurs": time.Thursday, "thursday": time.Thursday,
+	"пт": time.Friday, "пят": time.Friday, "пятница": time.Friday, "fri": time.Friday, "friday": time.Friday,
+	"сб": time.Saturday, "суб": time.Saturday, "суббота": time.Saturday, "sat": time.Saturday, "saturday": time.Saturday,
+	"вс": time.Sunday, "вос": time.Sunday, "воскресенье": time.Sunday, "sun": time.Sunday, "sunday": time.Sunday,
+}
+
+var (
+	reScheduleTime  = regexp.MustCompile(`(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})`)
+	reScheduleToken = regexp.MustCompile(`(?i)[а-яёa-z]+(?:\s*[-–]\s*[а-яёa-z]+)?`)
+)
+
+func parseScheduleWeekdays(raw string) (map[time.Weekday]bool, bool) {
+	allowed := map[time.Weekday]bool{}
+	foundAny := false
+	for _, tok := range reScheduleToken.FindAllString(strings.ToLower(raw), -1) {
+		if idx := strings.IndexAny(tok, "-–"); idx > 0 {
+			left := strings.TrimSpace(tok[:idx])
+			right := strings.TrimSpace(strings.TrimLeft(tok[idx:], "-–"))
+			d1, ok1 := weekdayAliases[left]
+			d2, ok2 := weekdayAliases[right]
+			if ok1 && ok2 {
+				foundAny = true
+				cur := d1
+				for i := 0; i < 7; i++ {
+					allowed[cur] = true
+					if cur == d2 {
+						break
+					}
+					cur = (cur + 1) % 7
+				}
+				continue
+			}
+		}
+		if d, ok := weekdayAliases[strings.TrimSpace(tok)]; ok {
+			foundAny = true
+			allowed[d] = true
+		}
+	}
+	return allowed, foundAny
+}
+
 func checkSchedule(raw string, tzOffsetMin int) bool {
-	// HH:MM-HH:MM schedule check in system timezone, supporting overnight intervals (e.g. 22:00-06:00)
-	re := regexp.MustCompile(`(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})`)
-	m := re.FindStringSubmatch(raw)
+	// Supports optional weekdays (e.g. "Пн-Пт", "Пн,Ср,Пт", "Mon-Fri", "Сб,Вс")
+	// and/or HH:MM-HH:MM time window in system timezone (including overnight ranges like 22:00-06:00).
+	now := time.Now().UTC().Add(time.Duration(tzOffsetMin) * time.Minute)
+
+	if allowedDays, hasDays := parseScheduleWeekdays(raw); hasDays {
+		if !allowedDays[now.Weekday()] {
+			return false
+		}
+	}
+
+	m := reScheduleTime.FindStringSubmatch(raw)
 	if len(m) != 5 {
 		return true
 	}
@@ -436,7 +489,6 @@ func checkSchedule(raw string, tzOffsetMin int) bool {
 	sm, _ := strconv.Atoi(m[2])
 	eh, _ := strconv.Atoi(m[3])
 	em, _ := strconv.Atoi(m[4])
-	now := time.Now().UTC().Add(time.Duration(tzOffsetMin) * time.Minute)
 	cur := now.Hour()*60 + now.Minute()
 	start := sh*60 + sm
 	end := eh*60 + em

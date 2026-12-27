@@ -36,6 +36,14 @@ func appendVerdictReason(base, step string) string {
 	return b + " → " + s
 }
 
+type VerifiedJSEntry struct {
+	Passed      bool
+	RedirectURL string
+	FallbackURL string
+	Reason      string
+	CreatedAt   time.Time
+}
+
 type JSTelemetryPayload struct {
 	Token              string   `json:"token"`
 	Model              string   `json:"model"`
@@ -411,9 +419,20 @@ func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, red
 	if exists {
 		delete(e.pendingJS, token)
 	}
+	var cached VerifiedJSEntry
+	var hasCached bool
+	if !exists && e.verifiedJS != nil {
+		if ent, ok := e.verifiedJS[token]; ok && time.Since(ent.CreatedAt) <= 20*time.Second {
+			cached = ent
+			hasCached = true
+		}
+	}
 	e.pendingJSMu.Unlock()
 
 	if !exists || pending == nil {
+		if hasCached {
+			return cached.Passed, cached.RedirectURL, cached.FallbackURL, cached.Reason
+		}
 		return false, "", "", "challenge expired or already used"
 	}
 	if pending.Timer != nil {
@@ -427,11 +446,34 @@ func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, red
 	ev.RawRequest = mergeJSTelemetryIntoRawRequest(ev.RawRequest, summary)
 	ev.LatencyMs = float32(time.Since(pending.CreatedAt).Microseconds()) / 1000.0
 
+	cacheVerified := func(ok bool, redir, fb, rsn string) {
+		e.pendingJSMu.Lock()
+		if e.verifiedJS == nil {
+			e.verifiedJS = make(map[string]VerifiedJSEntry)
+		}
+		if len(e.verifiedJS) > 5000 {
+			for k, v := range e.verifiedJS {
+				if time.Since(v.CreatedAt) > 20*time.Second {
+					delete(e.verifiedJS, k)
+				}
+			}
+		}
+		e.verifiedJS[token] = VerifiedJSEntry{
+			Passed:      ok,
+			RedirectURL: redir,
+			FallbackURL: fb,
+			Reason:      rsn,
+			CreatedAt:   time.Now(),
+		}
+		e.pendingJSMu.Unlock()
+	}
+
 	if !passed {
 		ev.IsBot = 1
 		ev.Verdict = "bot"
 		ev.VerdictReason = appendVerdictReason(ev.VerdictReason, "JS-антибот: "+strings.Join(summary.Reasons, "; "))
 		ev.Destination = "JS-блок (бот)"
+		cacheVerified(false, "", "", ev.VerdictReason)
 		e.emitClick(ev)
 		return false, "", "", ev.VerdictReason
 	}
@@ -464,6 +506,7 @@ func (e *Engine) VerifyJSChallenge(payload JSTelemetryPayload) (passed bool, red
 		fallbackURL = "/t/js-fallback/" + fbToken
 	}
 
+	cacheVerified(true, pending.RedirectURL, fallbackURL, "")
 	e.emitClick(ev)
 	return true, pending.RedirectURL, fallbackURL, ""
 }
@@ -628,37 +671,60 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
     fingerprint:getFP(),
     elapsedMs:Math.round(performance.now()-t0)
   };
-  try{
+  async function sendVerify(timeoutMs){
     var ac=typeof AbortController!=='undefined'?new AbortController():null;
-    var to=ac?setTimeout(function(){ac.abort()},2500):null;
-    var res=await fetch('/t/js-verify',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(payload),
-      credentials:'omit',
-      signal:ac?ac.signal:undefined
-    });
-    if(to)clearTimeout(to);
-    var data=await res.json();
-    if(data&&data.ok&&data.url){
-      var lnk=document.getElementById('lnk');
-      if(lnk)lnk.href=data.url;
-      setTimeout(function(){
-        if(data.fallbackUrl){
-          var fbi=document.getElementById('fbi');
-          var box=document.getElementById('box');
-          if(fbi){fbi.src=data.fallbackUrl;fbi.style.display='block';}
-          if(box)box.style.display='none';
-        }else{
-          var fb=document.getElementById('fb');
-          if(fb)fb.style.display='flex';
-        }
-      },1800);
-      window.location.replace(data.url);
-      return;
+    var to=ac?setTimeout(function(){ac.abort()},timeoutMs):null;
+    try{
+      var res=await fetch('/t/js-verify',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(payload),
+        credentials:'omit',
+        signal:ac?ac.signal:undefined
+      });
+      if(to)clearTimeout(to);
+      if(!res.ok)throw new Error('http_'+res.status);
+      return await res.json();
+    }catch(err){
+      if(to)clearTimeout(to);
+      throw err;
     }
-  }catch(e){}
+  }
+  var data=null;
+  var netErr=false;
+  try{
+    data=await sendVerify(3000);
+  }catch(e1){
+    try{
+      data=await sendVerify(4000);
+    }catch(e2){
+      netErr=true;
+    }
+  }
+  if(data&&data.ok&&data.url){
+    var lnk=document.getElementById('lnk');
+    if(lnk)lnk.href=data.url;
+    setTimeout(function(){
+      if(data.fallbackUrl){
+        var fbi=document.getElementById('fbi');
+        var box=document.getElementById('box');
+        if(fbi){fbi.src=data.fallbackUrl;fbi.style.display='block';}
+        if(box)box.style.display='none';
+      }else{
+        var fb=document.getElementById('fb');
+        if(fb)fb.style.display='flex';
+      }
+    },1800);
+    window.location.replace(data.url);
+    return;
+  }
   var el=document.getElementById('s');if(el)el.style.display='none';
+  if(netErr){
+    var fb=document.getElementById('fb');
+    var lnk=document.getElementById('lnk');
+    if(lnk){lnk.href='javascript:window.location.reload()';lnk.textContent='Повторить переход';}
+    if(fb)fb.style.display='flex';
+  }
 })();
 </script>
 </body>
