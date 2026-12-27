@@ -56,7 +56,7 @@ export function TruncatedCell({
   if (!needsTooltip) return span
 
   return (
-    <Tooltip content={<span className="break-all font-mono text-[11.5px]">{raw}</span>}>
+    <Tooltip content={<span className="break-all font-mono text-[11.5px]">{raw}</span>} className="max-w-full min-w-0">
       {span}
     </Tooltip>
   )
@@ -74,7 +74,11 @@ interface TableHeaderLabelProps {
  */
 export function TableHeaderLabel({ label, fullLabel, className = '' }: TableHeaderLabelProps) {
   const full = fullLabel || label
-  const span = <span className={`block truncate ${className}`}>{label}</span>
+  const span = <span className={`block max-w-full truncate ${className}`}>{label}</span>
   if (full === label && label.length <= 8) return span
-  return <Tooltip content={full}>{span}</Tooltip>
+  return (
+    <Tooltip content={full} className="max-w-full min-w-0">
+      {span}
+    </Tooltip>
+  )
 }

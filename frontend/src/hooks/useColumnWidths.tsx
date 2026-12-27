@@ -99,7 +99,6 @@ export function ColumnResizeHandle({ colId, currentWidth, onResize, onReset }: R
     <span
       role="separator"
       aria-orientation="vertical"
-      title="Потяните для изменения ширины (двойной клик — сброс)"
       onMouseDown={onMouseDown}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => {

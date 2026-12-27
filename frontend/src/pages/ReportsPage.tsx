@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Download, Play, Layers, ArrowUp, ArrowDown, Filter, Plus, Trash2, Settings2, Bookmark, BookmarkPlus, X } from 'lucide-react'
+import { Download, Play, Layers, ArrowUp, ArrowDown, Filter, Plus, Trash2, Settings2, Bookmark, BookmarkPlus, X, BarChart3 } from 'lucide-react'
+import { ResponsiveContainer, ComposedChart, Area, Bar, XAxis, YAxis, CartesianGrid, Tooltip as ReTooltip } from 'recharts'
 import { CustomSelect, type SelectOption } from '../components/ui/CustomSelect'
 import { HybridCombobox } from '../components/ui/HybridCombobox'
 import { ColumnsSelectorModal, useTableColumns, type ColumnDef } from '../components/ui/ColumnsSelectorModal'
-import type { DateRange } from '../components/ui/DateRangePicker'
+import { DateRangePicker, type DateRange } from '../components/ui/DateRangePicker'
+import { Tooltip } from '../components/ui/Tooltip'
 import type { Campaign } from '../types/traxio'
 import { api } from '../api/client'
 import { formatLanguageName } from '../utils/languageNames'
@@ -21,7 +23,9 @@ interface ReportRow {
   leads: number
   cr: number
   ucr: number
+  ratio?: number
   epc: number
+  epu?: number
   ecpm: number
   cost: number
   revenue: number
@@ -50,7 +54,10 @@ interface SavedReportPreset {
 
 const SAVED_REPORTS_KEY = 'saved_reports_v1'
 
+const TIME_GROUP_FIELDS = ['День', 'Час', 'Месяц', 'День недели']
+
 const GROUP_FIELDS = [
+  ...TIME_GROUP_FIELDS,
   'Кампания',
   'Страна',
   'Регион',
@@ -87,7 +94,9 @@ const OPTIONAL_GROUP_OPTIONS: SelectOption[] = [
   ...GROUP_OPTIONS,
 ]
 
-const FILTER_FIELD_OPTIONS: SelectOption[] = GROUP_OPTIONS.map((o) =>
+const FILTER_FIELD_OPTIONS: SelectOption[] = GROUP_OPTIONS.filter(
+  (o) => !TIME_GROUP_FIELDS.includes(o.value),
+).map((o) =>
   o.value === 'Бот'
     ? { value: 'Бот', label: 'Бот (Да / Нет)' }
     : o.value === 'Прокси / VPN'
@@ -109,8 +118,10 @@ const REPORT_COLUMNS: ColumnDef[] = [
   { id: 'botsPercent', label: 'Боты %', align: 'right' },
   { id: 'proxies', label: 'Прокси / VPN', align: 'right' },
   { id: 'leads', label: 'Конверсии', align: 'right' },
+  { id: 'ratio', label: 'Ратио', align: 'right' },
   { id: 'cr', label: 'CR', align: 'right' },
   { id: 'ucr', label: 'uCR', align: 'right' },
+  { id: 'epu', label: 'EPU', align: 'right' },
   { id: 'epc', label: 'EPC', align: 'right' },
   { id: 'ecpm', label: 'eCPM', align: 'right' },
   { id: 'cost', label: 'Расход', align: 'right' },
@@ -123,6 +134,7 @@ const DEFAULT_REPORT_COLS = ['clicks', 'unique', 'botsPercent', 'leads', 'cr', '
 
 interface ReportsPageProps {
   dateRange: DateRange
+  onDateRangeChange?: (range: DateRange) => void
   dictionaries?: Record<string, SelectOption[]>
   campaigns?: Campaign[]
   offers?: { id: string; name: string }[]
@@ -131,8 +143,18 @@ interface ReportsPageProps {
   domains?: string[]
 }
 
+const QUICK_REPORT_TABS = [
+  { id: 'day', label: 'По дням', g1: 'День', g2: '', g3: '', sortCol: 'group' as keyof ReportRow, sortDir: 'asc' as const },
+  { id: 'hour', label: 'По часам', g1: 'Час', g2: '', g3: '', sortCol: 'group' as keyof ReportRow, sortDir: 'asc' as const },
+  { id: 'country', label: 'По странам', g1: 'Страна', g2: '', g3: '', sortCol: 'clicks' as keyof ReportRow, sortDir: 'desc' as const },
+  { id: 'sub1', label: 'По Sub ID 1', g1: 'Sub ID 1', g2: '', g3: '', sortCol: 'clicks' as keyof ReportRow, sortDir: 'desc' as const },
+  { id: 'offer', label: 'По офферам', g1: 'Оффер', g2: '', g3: '', sortCol: 'clicks' as keyof ReportRow, sortDir: 'desc' as const },
+  { id: 'campaign', label: 'По кампаниям', g1: 'Кампания', g2: '', g3: '', sortCol: 'clicks' as keyof ReportRow, sortDir: 'desc' as const },
+]
+
 export function ReportsPage({
   dateRange,
+  onDateRangeChange,
   dictionaries = {},
   campaigns = [],
   offers = [],
@@ -143,6 +165,7 @@ export function ReportsPage({
   const [g1, setG1] = useState('Кампания')
   const [g2, setG2] = useState('Sub ID 1')
   const [g3, setG3] = useState('')
+  const [showChart, setShowChart] = useState(false)
 
   const getFieldOptions = (field: string): SelectOption[] => {
     switch (field) {
@@ -324,6 +347,16 @@ export function ReportsPage({
     if (sortCol === 'group') {
       return sortDir === 'asc' ? a.group.localeCompare(b.group, 'ru') : b.group.localeCompare(a.group, 'ru')
     }
+    if (sortCol === 'ratio') {
+      const ra = a.leads > 0 ? a.clicks / a.leads : Number.POSITIVE_INFINITY
+      const rb = b.leads > 0 ? b.clicks / b.leads : Number.POSITIVE_INFINITY
+      return sortDir === 'asc' ? ra - rb : rb - ra
+    }
+    if (sortCol === 'epu') {
+      const ea = a.epu ?? (a.unique > 0 ? a.revenue / a.unique : 0)
+      const eb = b.epu ?? (b.unique > 0 ? b.revenue / b.unique : 0)
+      return sortDir === 'asc' ? ea - eb : eb - ea
+    }
     return sortDir === 'asc'
       ? Number(a[sortCol] ?? 0) - Number(b[sortCol] ?? 0)
       : Number(b[sortCol] ?? 0) - Number(a[sortCol] ?? 0)
@@ -401,12 +434,19 @@ export function ReportsPage({
     leads: totals.leads,
     cr: totals.clicks > 0 ? (totals.leads / totals.clicks) * 100 : 0,
     ucr: totals.unique > 0 ? (totals.leads / totals.unique) * 100 : 0,
+    epu: totals.unique > 0 ? totals.revenue / totals.unique : 0,
     epc: totals.clicks > 0 ? totals.revenue / totals.clicks : 0,
     ecpm: totals.clicks > 0 ? (totals.revenue / totals.clicks) * 1000 : 0,
     cost: totals.cost,
     revenue: totals.revenue,
     profit: totalProfit,
     roi: totals.cost > 0 ? (totalProfit / totals.cost) * 100 : 0,
+  }
+
+  const formatRatio = (clicks: number, leads: number) => {
+    if (!clicks && !leads) return '0:0'
+    if (!leads) return '1:∞'
+    return `1:${Math.max(1, Math.round(clicks / leads))}`
   }
 
   const formatCell = (colId: string, r: ReportRow) => {
@@ -423,12 +463,18 @@ export function ReportsPage({
         return { text: (r.proxies || 0).toLocaleString('ru-RU'), cls: (r.proxies || 0) > 0 ? 'text-[#FBBF24]' : 'text-slate-400' }
       case 'leads':
         return { text: (r.leads || 0).toLocaleString('ru-RU'), cls: 'text-white' }
+      case 'ratio':
+        return { text: formatRatio(r.clicks || 0, r.leads || 0), cls: (r.leads || 0) > 0 ? 'text-[#34D399]' : 'text-slate-400' }
       case 'cr':
         return { text: `${(r.cr || 0).toFixed(2)}%`, cls: 'text-slate-300' }
       case 'ucr':
         return { text: `${(r.ucr || 0).toFixed(2)}%`, cls: 'text-slate-300' }
+      case 'epu': {
+        const epu = r.epu ?? (r.unique > 0 ? r.revenue / r.unique : 0)
+        return { text: `$${epu.toFixed(4)}`, cls: 'text-slate-300' }
+      }
       case 'epc':
-        return { text: `$${(r.epc || 0).toFixed(3)}`, cls: 'text-slate-300' }
+        return { text: `$${(r.epc || 0).toFixed(4)}`, cls: 'text-slate-300' }
       case 'ecpm':
         return { text: `$${(r.ecpm || 0).toFixed(2)}`, cls: 'text-[#60A5FA]' }
       case 'cost':
@@ -472,6 +518,58 @@ export function ReportsPage({
 
   return (
     <div className="space-y-4">
+      {/* Quick Report Tabs + Date Range Picker */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {QUICK_REPORT_TABS.map((tab) => {
+            const active = g1 === tab.g1 && !g2 && !g3
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setG1(tab.g1)
+                  setG2(tab.g2)
+                  setG3(tab.g3)
+                  setSortCol(tab.sortCol)
+                  setSortDir(tab.sortDir)
+                  setActivePresetId(null)
+                  setLoading(true)
+                  const activeFilters = filters
+                    .filter((f) => f.value.trim() !== '' || f.field === 'Бот' || f.field === 'Прокси / VPN')
+                    .map((f) => ({ field: f.field, op: f.op, value: f.value }))
+                  api
+                    .queryReport({
+                      g1: tab.g1,
+                      g2: tab.g2,
+                      g3: tab.g3,
+                      from: dateRange.from,
+                      to: dateRange.to,
+                      filters: activeFilters,
+                    })
+                    .then((res) => {
+                      setRows(Array.isArray(res.rows) ? res.rows : [])
+                      setQueryMs(res.queryMs ?? 0)
+                    })
+                    .catch(() => {})
+                    .finally(() => setLoading(false))
+                }}
+                className={`h-8.5 px-3 rounded-lg border text-[12.5px] font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#3B82F6]/15 border-[#3B82F6]/50 text-[#60A5FA]'
+                    : 'bg-[#111622] border-[#1E2638] text-slate-300 hover:border-[#2C3752] hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            )
+          })}
+        </div>
+        {onDateRangeChange && (
+          <DateRangePicker value={dateRange} onChange={onDateRangeChange} />
+        )}
+      </div>
+
       {/* Saved Report Presets bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111622] border border-[#1E2638] rounded-xl px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -627,6 +725,20 @@ export function ReportsPage({
             <span className="text-[12px] font-mono text-slate-500 mr-1">
               ClickHouse: <span className="text-[#10B981]">{queryMs} мс</span>
             </span>
+            <Tooltip content="Показать или скрыть график по текущему отчёту">
+              <button
+                type="button"
+                onClick={() => setShowChart((v) => !v)}
+                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-[12.5px] transition-colors cursor-pointer ${
+                  showChart
+                    ? 'bg-[#3B82F6]/15 border-[#3B82F6]/50 text-[#60A5FA]'
+                    : 'bg-[#0D121D] border-[#1E2638] hover:border-[#3B82F6]/60 text-slate-300 hover:text-white'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>График</span>
+              </button>
+            </Tooltip>
             <button
               type="button"
               onClick={addFilter}
@@ -782,6 +894,83 @@ export function ReportsPage({
         )}
       </div>
 
+      {/* Optional Report Chart */}
+      {showChart && sortedRows.length > 0 && (
+        <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-semibold text-white">
+              График: {activeGroupsLabel} ({dateRange.from} — {dateRange.to})
+            </span>
+            <span className="text-[11.5px] text-slate-500">Топ {Math.min(sortedRows.length, 31)} строк</span>
+          </div>
+          <div className="h-[220px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={sortedRows.slice(0, 31)}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1E2638" vertical={false} />
+                <XAxis
+                  dataKey="group"
+                  tick={{ fill: '#64748B', fontSize: 11 }}
+                  axisLine={{ stroke: '#1E2638' }}
+                  tickLine={false}
+                  tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 14)}…` : v)}
+                />
+                <YAxis
+                  yAxisId="left"
+                  tick={{ fill: '#64748B', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  tick={{ fill: '#34D399', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={(v: number) => `$${v}`}
+                />
+                <ReTooltip
+                  contentStyle={{
+                    backgroundColor: '#0D111A',
+                    border: '1px solid #2C3752',
+                    borderRadius: 10,
+                    fontSize: 12,
+                    color: '#F1F5F9',
+                  }}
+                />
+                <Area
+                  yAxisId="left"
+                  type="monotone"
+                  dataKey="clicks"
+                  name="Клики"
+                  stroke="#3B82F6"
+                  fill="#3B82F6"
+                  fillOpacity={0.18}
+                  strokeWidth={2}
+                />
+                <Bar
+                  yAxisId="left"
+                  dataKey="leads"
+                  name="Конверсии"
+                  fill="#10B981"
+                  radius={[4, 4, 0, 0]}
+                  barSize={14}
+                />
+                <Area
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="revenue"
+                  name="Доход ($)"
+                  stroke="#34D399"
+                  fill="none"
+                  strokeWidth={2}
+                  strokeDasharray="4 2"
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
       {/* Report Table */}
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
@@ -791,7 +980,7 @@ export function ReportsPage({
                 <th
                   onClick={() => toggleSort('group')}
                   style={{ width: `${reportColWidths.getWidth('group', 260)}px`, maxWidth: `${reportColWidths.getWidth('group', 260)}px` }}
-                  className={`sticky left-0 z-10 bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 text-left whitespace-nowrap cursor-pointer select-none transition-colors ${
+                  className={`sticky left-0 z-10 overflow-hidden bg-[#0E131F] border-r border-[#1E2638]/70 py-3 px-4 text-left whitespace-nowrap cursor-pointer select-none transition-colors ${
                     sortCol === 'group' ? 'text-white' : 'hover:text-slate-200'
                   }`}
                 >
@@ -821,7 +1010,7 @@ export function ReportsPage({
                       key={colId}
                       onClick={() => toggleSort(colId as keyof ReportRow)}
                       style={cw ? { width: `${cw}px`, maxWidth: `${cw}px` } : undefined}
-                      className={`relative py-3 px-3 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
+                      className={`relative overflow-hidden py-3 px-3 text-right whitespace-nowrap cursor-pointer select-none transition-colors ${
                         isSorted ? 'text-white' : 'hover:text-slate-200'
                       }`}
                     >

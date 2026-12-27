@@ -68,7 +68,7 @@ export function Tooltip({ content, children, className = '' }: TooltipProps) {
           return next
         })
       }}
-      className={`inline-flex items-center ${className}`}
+      className={`inline-flex items-center max-w-full min-w-0 ${className}`}
     >
       {children}
       {open &&

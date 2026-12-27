@@ -522,14 +522,15 @@ export function DashboardPage({
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={loadDashboard}
-            title="Обновить данные из ClickHouse"
-            className="h-9 w-9 flex items-center justify-center rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#3B82F6]/60 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#60A5FA]' : ''}`} />
-          </button>
+          <UiTooltip content="Обновить данные из ClickHouse">
+            <button
+              type="button"
+              onClick={loadDashboard}
+              className="h-9 w-9 flex items-center justify-center rounded-lg bg-[#0D121D] border border-[#1E2638] hover:border-[#3B82F6]/60 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#60A5FA]' : ''}`} />
+            </button>
+          </UiTooltip>
 
           <button
             type="button"
@@ -591,12 +592,11 @@ export function DashboardPage({
                 className="bg-[#111622] border border-[#1E2638] rounded-xl p-3.5 sm:p-4 hover:border-[#2C3752] transition-colors min-w-0"
               >
                 <div className="flex items-start justify-between gap-2 min-w-0">
-                  <span
-                    title={meta?.label ?? metricKey}
-                    className="text-[12px] text-slate-400 font-medium leading-snug line-clamp-2"
-                  >
-                    {meta?.label ?? metricKey}
-                  </span>
+                  <UiTooltip content={meta?.label ?? metricKey}>
+                    <span className="text-[12px] text-slate-400 font-medium leading-snug line-clamp-2">
+                      {meta?.label ?? metricKey}
+                    </span>
+                  </UiTooltip>
                   {meta?.sublabel && (
                     <span className="hidden sm:inline text-[10px] font-mono text-slate-600 shrink-0 mt-0.5">
                       {meta.sublabel}
@@ -604,12 +604,13 @@ export function DashboardPage({
                   )}
                 </div>
                 <div className="mt-2 flex items-baseline justify-between gap-2 flex-wrap">
-                  <div
-                    title={val.text}
-                    className={`text-[19px] sm:text-[23px] font-bold tracking-tight tabular-nums leading-tight break-words ${colorClass}`}
-                  >
-                    {val.text}
-                  </div>
+                  <UiTooltip content={val.text}>
+                    <div
+                      className={`text-[19px] sm:text-[23px] font-bold tracking-tight tabular-nums leading-tight break-words ${colorClass}`}
+                    >
+                      {val.text}
+                    </div>
+                  </UiTooltip>
                   {deltaPct !== null && Math.abs(deltaPct) >= 0.5 && (
                     <UiTooltip content={`Было: ${prevText} → Стало: ${val.text} (к прошлому периоду)`}>
                       <span
@@ -707,9 +708,11 @@ export function DashboardPage({
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-[repeat(auto-fit,minmax(132px,1fr))] gap-2.5">
               {steps.map((step) => (
                 <div key={step.label} className="p-3 rounded-lg bg-[#0D121D] border border-[#1E2638] space-y-1.5 min-w-0">
-                  <div title={step.label} className="text-[11.5px] text-slate-400 leading-snug line-clamp-2">
-                    {step.label}
-                  </div>
+                  <UiTooltip content={`${step.label}: ${fmtInt(step.val)} (${step.pct.toFixed(1)}%)`}>
+                    <div className="text-[11.5px] text-slate-400 leading-snug line-clamp-2">
+                      {step.label}
+                    </div>
+                  </UiTooltip>
                   <div className="text-[16px] sm:text-[17px] font-bold font-mono tabular-nums text-white leading-tight break-words">
                     {fmtInt(step.val)}
                   </div>
@@ -1162,7 +1165,7 @@ export function DashboardPage({
                       <th
                         key={col}
                         style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
-                        className="relative py-2.5 px-3.5 whitespace-nowrap select-none"
+                        className="relative overflow-hidden py-2.5 px-3.5 whitespace-nowrap select-none"
                       >
                         <TableHeaderLabel label={recentColLabelMap.get(col) ?? col} />
                         <ColumnResizeHandle

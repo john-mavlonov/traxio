@@ -812,6 +812,23 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	if offset < 0 {
 		offset = 0
 	}
+	var logFilters []analytics.ReportFilter
+	if rawFilters := strings.TrimSpace(q.Get("filters")); rawFilters != "" {
+		if err := json.Unmarshal([]byte(rawFilters), &logFilters); err == nil && len(logFilters) > 0 {
+			geo := s.engine.GeoIndex()
+			if geo != nil {
+				for i := range logFilters {
+					switch logFilters[i].Field {
+					case "Регион":
+						logFilters[i].Aliases = geo.ExpandQueryAliases("region", logFilters[i].Value)
+					case "Город":
+						logFilters[i].Aliases = geo.ExpandQueryAliases("city", logFilters[i].Value)
+					}
+				}
+			}
+		}
+	}
+
 	logs, total, err := s.analytics.GetLogsPaged(
 		r.Context(),
 		q.Get("campaignId"),
@@ -819,6 +836,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		q.Get("search"),
 		q.Get("from"),
 		q.Get("to"),
+		logFilters,
 		limit,
 		offset,
 	)

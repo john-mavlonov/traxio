@@ -802,6 +802,7 @@ export function App() {
           {activeSection === 'reports' && (
             <ReportsPage
               dateRange={dateRange}
+              onDateRangeChange={setDateRange}
               dictionaries={dictionaries}
               campaigns={campaigns}
               offers={offers}
@@ -810,7 +811,19 @@ export function App() {
               domains={domains}
             />
           )}
-          {activeSection === 'logs' && <LogsPage dateRange={dateRange} onNotify={showToast} />}
+          {activeSection === 'logs' && (
+            <LogsPage
+              dateRange={dateRange}
+              onDateRangeChange={setDateRange}
+              dictionaries={dictionaries}
+              campaigns={campaigns}
+              offers={offers}
+              landings={landings}
+              sources={sources}
+              domains={domains}
+              onNotify={showToast}
+            />
+          )}
           {activeSection === 'settings' && <SettingsPage onNotify={showToast} />}
           </Suspense>
         </main>

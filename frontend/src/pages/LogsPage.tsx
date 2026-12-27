@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2, Trash2, Pencil } from 'lucide-react'
+import { ShieldCheck, ShieldAlert, Search, Radio, RefreshCw, Settings2, Trash2, Pencil, Filter, Plus } from 'lucide-react'
 import { api, getAuthToken } from '../api/client'
-import type { ClickLogEntry } from '../types/traxio'
-import { getTodayInSystemTimezone, type DateRange } from '../components/ui/DateRangePicker'
+import type { Campaign, ClickLogEntry } from '../types/traxio'
+import { DateRangePicker, getTodayInSystemTimezone, type DateRange } from '../components/ui/DateRangePicker'
 import { ClickDetailsModal } from '../components/ClickDetailsModal'
 import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal'
 import { DialogShell } from '../components/ui/DialogShell'
-import { CustomSelect } from '../components/ui/CustomSelect'
+import { CustomSelect, type SelectOption } from '../components/ui/CustomSelect'
+import { HybridCombobox } from '../components/ui/HybridCombobox'
 import {
   BrowserIcon,
   ConnectionIcon,
@@ -63,16 +64,82 @@ const DEFAULT_LOG_COLUMNS = [
   'latency',
 ]
 
+interface LogFilterRow {
+  id: string
+  field: string
+  op: 'eq' | 'neq' | 'contains' | 'not_contains'
+  value: string
+}
+
+const LOG_FILTER_FIELDS: SelectOption[] = [
+  'Кампания',
+  'Страна',
+  'Регион',
+  'Город',
+  'Поток',
+  'Оффер',
+  'Лендинг',
+  'Домен',
+  'Источник',
+  'Устройство',
+  'Модель телефона',
+  'Тип соединения',
+  'Провайдер / ISP',
+  'Мобильный оператор',
+  'Язык',
+  'Sub ID 1',
+  'Sub ID 2',
+  'Sub ID 3',
+  'Sub ID 4',
+  'Sub ID 5',
+  'Keyword',
+  'Браузер',
+  'Версия браузера',
+  'ОС',
+  'Версия ОС',
+  'Вердикт',
+  'Прокси / VPN',
+  'Бот',
+].map((f) => ({
+  value: f,
+  label: f === 'Бот' ? 'Бот (Да / Нет)' : f === 'Прокси / VPN' ? 'Прокси / VPN (Да / Нет)' : f,
+}))
+
+const LOG_FILTER_OPS: SelectOption[] = [
+  { value: 'eq', label: 'Равно (=)' },
+  { value: 'neq', label: 'Не равно (≠)' },
+  { value: 'contains', label: 'Содержит' },
+  { value: 'not_contains', label: 'Не содержит' },
+]
+
 interface LogsPageProps {
   dateRange: DateRange
+  onDateRangeChange?: (range: DateRange) => void
+  dictionaries?: Record<string, SelectOption[]>
+  campaigns?: Campaign[]
+  offers?: { id: string; name: string }[]
+  landings?: { id: string; name: string }[]
+  sources?: string[]
+  domains?: string[]
   onNotify?: (text: string, type?: 'success' | 'error' | 'warning' | 'info') => void
 }
 
-export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
+export function LogsPage({
+  dateRange,
+  onDateRangeChange,
+  dictionaries = {},
+  campaigns = [],
+  offers = [],
+  landings = [],
+  sources = [],
+  domains = [],
+  onNotify,
+}: LogsPageProps) {
   const [viewMode, setViewMode] = useHashTab<'clicks' | 'conversions' | 'postbacks'>('tab', 'clicks', LOG_TABS)
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'allowed' | 'blocked'>('all')
   const [convStatusFilter, setConvStatusFilter] = useState<string>('all')
   const [quickFilter, setQuickFilter] = useState<'all' | 'clean' | 'bot' | 'proxy' | 'conv' | 'rev'>('all')
+  const [logFilters, setLogFilters] = useState<LogFilterRow[]>([])
   const [search, setSearch] = useState(() => {
     try {
       const pending = sessionStorage.getItem('traxio_logs_search')
@@ -144,7 +211,53 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
 
   const colMap = new Map(LOG_COLUMNS.map((c) => [c.id, c]))
 
-  const loadLogs = (append = false) => {
+  const getLogFieldOptions = (field: string): SelectOption[] => {
+    switch (field) {
+      case 'Страна':
+        return dictionaries.country ?? []
+      case 'Регион':
+        return dictionaries.region ?? []
+      case 'Город':
+        return dictionaries.city ?? []
+      case 'Язык':
+        return dictionaries.language ?? []
+      case 'Устройство':
+        return dictionaries.device_type ?? []
+      case 'Модель телефона':
+        return dictionaries.device_model ?? []
+      case 'ОС':
+        return dictionaries.os ?? []
+      case 'Браузер':
+        return dictionaries.browser ?? []
+      case 'Провайдер / ISP':
+        return dictionaries.isp ?? []
+      case 'Мобильный оператор':
+        return dictionaries.operator ?? []
+      case 'Тип соединения':
+        return dictionaries.connection_type ?? []
+      case 'Кампания':
+        return campaigns.map((c) => ({ value: c.name, label: c.name }))
+      case 'Оффер':
+        return offers.map((o) => ({ value: o.name, label: o.name }))
+      case 'Лендинг':
+        return landings.map((l) => ({ value: l.name, label: l.name }))
+      case 'Источник':
+        return sources.map((s) => ({ value: s, label: s }))
+      case 'Домен':
+        return domains.map((d) => ({ value: d, label: d }))
+      case 'Вердикт':
+        return [
+          { value: 'allowed', label: 'Пропущен (allowed)' },
+          { value: 'bot', label: 'Бот (bot)' },
+          { value: 'proxy', label: 'Прокси / VPN (proxy)' },
+          { value: 'blocked', label: 'Клоака (blocked)' },
+        ]
+      default:
+        return []
+    }
+  }
+
+  const loadLogs = (append = false, overrideFilters?: LogFilterRow[]) => {
     if (viewMode === 'postbacks') {
       api
         .listPostbacks()
@@ -167,6 +280,9 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
     }
     const offset = append ? logs.length : 0
     if (append) setLoadingMore(true)
+    const activeFilters = (overrideFilters ?? logFilters)
+      .filter((f) => f.value.trim() !== '' || f.field === 'Бот' || f.field === 'Прокси / VPN')
+      .map((f) => ({ field: f.field, op: f.op, value: f.value }))
     api
       .listLogs({
         verdict: verdictFilter,
@@ -175,6 +291,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
         to: dateRange.to,
         limit: 100,
         offset,
+        filters: activeFilters,
       })
       .then((res) => {
         const items = Array.isArray(res) ? res : (res?.items ?? [])
@@ -605,31 +722,53 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
         <div className="flex flex-wrap items-center gap-2">
           {viewMode === 'clicks' && (
             <>
+              {onDateRangeChange && <DateRangePicker value={dateRange} onChange={onDateRangeChange} />}
               <span className="inline-flex items-center gap-1.5 h-8.5 px-3 rounded-lg bg-[#111622] border border-[#1E2638] text-[12px] text-slate-300">
                 <span className="text-slate-500">За период:</span>
                 <span className="font-mono font-semibold text-white tabular-nums">
                   {totalLogs.toLocaleString('ru-RU')}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => setColsOpen(true)}
-                title="Настроить колонки таблицы"
-                className="inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] leading-none text-slate-300 hover:text-white transition-colors cursor-pointer"
-              >
-                <Settings2 className="w-4 h-4 text-[#60A5FA]" />
-                <span className="hidden sm:inline leading-none">Колонки</span>
-              </button>
+              <Tooltip content="Добавить фильтр по стране, Sub ID, ОС, браузеру, устройству и др.">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLogFilters((prev) => [
+                      ...prev,
+                      { id: `lf-${Date.now()}`, field: 'Страна', op: 'eq', value: '' },
+                    ])
+                  }
+                  className={`inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg border text-[12.5px] leading-none transition-colors cursor-pointer ${
+                    logFilters.length > 0
+                      ? 'bg-[#3B82F6]/15 border-[#3B82F6]/50 text-[#60A5FA]'
+                      : 'bg-[#111622] border-[#1E2638] hover:border-[#3B82F6]/60 text-[#60A5FA]'
+                  }`}
+                >
+                  <Filter className="w-3.5 h-3.5" />
+                  <span>Фильтр{logFilters.length > 0 ? ` (${logFilters.length})` : ''}</span>
+                </button>
+              </Tooltip>
+              <Tooltip content="Настроить колонки таблицы">
+                <button
+                  type="button"
+                  onClick={() => setColsOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#3B82F6]/60 text-[12.5px] leading-none text-slate-300 hover:text-white transition-colors cursor-pointer"
+                >
+                  <Settings2 className="w-4 h-4 text-[#60A5FA]" />
+                  <span className="hidden sm:inline leading-none">Колонки</span>
+                </button>
+              </Tooltip>
             </>
           )}
-          <button
-            type="button"
-            onClick={() => loadLogs(false)}
-            title="Обновить"
-            className="h-8.5 w-8.5 flex items-center justify-center rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#2C3752] text-slate-300 hover:text-white cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
+          <Tooltip content="Обновить">
+            <button
+              type="button"
+              onClick={() => loadLogs(false)}
+              className="h-8.5 w-8.5 flex items-center justify-center rounded-lg bg-[#111622] border border-[#1E2638] hover:border-[#2C3752] text-slate-300 hover:text-white cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
           <span
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[12px] ${
               liveConnected
@@ -900,6 +1039,158 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
         </div>
       ) : (
         <div className="space-y-3">
+          {/* Custom ClickHouse Filter Builder (same style as Reports) */}
+          {logFilters.length > 0 && (
+            <div className="bg-[#111622] border border-[#1E2638] rounded-xl p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] font-medium text-slate-400">
+                  Фильтры логов ClickHouse ({logFilters.length})
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLogFilters((prev) => [
+                        ...prev,
+                        { id: `lf-${Date.now()}`, field: 'Sub ID 1', op: 'eq', value: '' },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 text-[11.5px] text-[#60A5FA] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Добавить ещё
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogFilters([])
+                      loadLogs(false, [])
+                    }}
+                    className="text-[11.5px] text-slate-500 hover:text-[#FDA4AF] cursor-pointer"
+                  >
+                    Сбросить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => loadLogs(false)}
+                    className="h-7 px-3 rounded-md bg-[#3B82F6] hover:bg-[#2563EB] text-white text-[12px] font-medium cursor-pointer"
+                  >
+                    Применить
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {logFilters.map((f) => {
+                  const isBool = f.field === 'Бот' || f.field === 'Прокси / VPN'
+                  const fieldOpts = getLogFieldOptions(f.field)
+                  const isGeoSearch = f.field === 'Регион' || f.field === 'Город'
+                  const isDevSearch = f.field === 'Модель телефона'
+                  return (
+                    <div
+                      key={f.id}
+                      className="grid grid-cols-1 sm:grid-cols-[180px_145px_1fr_36px] gap-2 items-center"
+                    >
+                      <CustomSelect
+                        searchable
+                        value={f.field}
+                        options={LOG_FILTER_FIELDS}
+                        onChange={(val) =>
+                          setLogFilters((prev) =>
+                            prev.map((x) =>
+                              x.id === f.id
+                                ? { ...x, field: val, value: val === 'Бот' || val === 'Прокси / VPN' ? 'Да' : '' }
+                                : x,
+                            ),
+                          )
+                        }
+                      />
+                      <CustomSelect
+                        value={f.op}
+                        options={isBool ? LOG_FILTER_OPS.slice(0, 2) : LOG_FILTER_OPS}
+                        onChange={(val) =>
+                          setLogFilters((prev) =>
+                            prev.map((x) => (x.id === f.id ? { ...x, op: val as LogFilterRow['op'] } : x)),
+                          )
+                        }
+                      />
+                      {isBool ? (
+                        <CustomSelect
+                          value={f.value || 'Да'}
+                          options={[
+                            { value: 'Да', label: 'Да' },
+                            { value: 'Нет', label: 'Нет' },
+                          ]}
+                          onChange={(val) =>
+                            setLogFilters((prev) =>
+                              prev.map((x) => (x.id === f.id ? { ...x, value: val } : x)),
+                            )
+                          }
+                        />
+                      ) : fieldOpts.length > 0 || isGeoSearch || isDevSearch ? (
+                        <HybridCombobox
+                          value={f.value}
+                          options={fieldOpts}
+                          onChange={(val) =>
+                            setLogFilters((prev) =>
+                              prev.map((x) => (x.id === f.id ? { ...x, value: val } : x)),
+                            )
+                          }
+                          onEnter={() => loadLogs(false)}
+                          onAsyncSearch={
+                            isGeoSearch
+                              ? async (q) => {
+                                  const res = await api.searchGeoDictionary(
+                                    f.field === 'Регион' ? 'region' : 'city',
+                                    q,
+                                  )
+                                  return res.items || []
+                                }
+                              : isDevSearch
+                                ? async (q) => {
+                                    const res = await api.searchDeviceDictionary(q)
+                                    return res.items || []
+                                  }
+                                : undefined
+                          }
+                          placeholder={
+                            isGeoSearch
+                              ? 'Поиск по всем странам (RU / EN)...'
+                              : 'Выберите из списка или введите своё...'
+                          }
+                        />
+                      ) : (
+                        <input
+                          value={f.value}
+                          onChange={(e) =>
+                            setLogFilters((prev) =>
+                              prev.map((x) => (x.id === f.id ? { ...x, value: e.target.value } : x)),
+                            )
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') loadLogs(false)
+                          }}
+                          placeholder="Значение (напр. US, vvideo, Dating LP)..."
+                          className="w-full min-w-0 h-9.5 px-3 rounded-lg bg-[#0A0D14] border border-[#1E2638] focus:border-[#3B82F6] text-[12.5px] text-white placeholder-slate-500 focus:outline-none"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Удалить фильтр"
+                        onClick={() => {
+                          const next = logFilters.filter((x) => x.id !== f.id)
+                          setLogFilters(next)
+                          loadLogs(false, next)
+                        }}
+                        className="h-9 w-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#F43F5E] hover:bg-[#F43F5E]/10 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Quick Filter Pills with live counts */}
           {(() => {
             const counts = {
@@ -955,7 +1246,7 @@ export function LogsPage({ dateRange, onNotify }: LogsPageProps) {
                         <th
                           key={colId}
                           style={w ? { width: `${w}px`, maxWidth: `${w}px` } : undefined}
-                          className={`relative py-3 px-3 whitespace-nowrap select-none ${
+                          className={`relative overflow-hidden py-3 px-3 whitespace-nowrap select-none ${
                             col.align === 'right' ? 'text-right' : 'text-left'
                           }`}
                         >

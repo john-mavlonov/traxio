@@ -417,6 +417,7 @@ export const api = {
     to?: string
     limit?: number
     offset?: number
+    filters?: { field: string; op: string; value: string }[]
   }) => {
     const qs = new URLSearchParams()
     if (params.verdict) qs.set('verdict', params.verdict)
@@ -425,6 +426,9 @@ export const api = {
     if (params.to) qs.set('to', params.to)
     if (params.limit) qs.set('limit', String(params.limit))
     if (params.offset) qs.set('offset', String(params.offset))
+    if (params.filters && params.filters.length > 0) {
+      qs.set('filters', JSON.stringify(params.filters))
+    }
     return request<{ items: ClickLogEntry[]; total: number } | ClickLogEntry[]>(`/api/logs?${qs.toString()}`)
   },
 

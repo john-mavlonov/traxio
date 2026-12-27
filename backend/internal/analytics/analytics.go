@@ -535,11 +535,11 @@ func (s *Service) GetDashboard(ctx context.Context, campaignID, fromStr, toStr s
 }
 
 func (s *Service) GetRecentLogs(ctx context.Context, campaignID, verdict, search string, limit int) ([]models.ClickEvent, error) {
-	items, _, err := s.GetLogsPaged(ctx, campaignID, verdict, search, "", "", limit, 0)
+	items, _, err := s.GetLogsPaged(ctx, campaignID, verdict, search, "", "", nil, limit, 0)
 	return items, err
 }
 
-func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search, fromStr, toStr string, limit, offset int) ([]models.ClickEvent, uint64, error) {
+func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search, fromStr, toStr string, filters []ReportFilter, limit, offset int) ([]models.ClickEvent, uint64, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -567,6 +567,7 @@ func (s *Service) GetLogsPaged(ctx context.Context, campaignID, verdict, search,
 		conds = append(conds, "(c.click_id ILIKE ? OR c.ip ILIKE ? OR c.campaign_name ILIKE ? OR c.isp ILIKE ? OR c.country ILIKE ? OR c.sub_id_1 ILIKE ? OR c.sub_id_2 ILIKE ? OR c.sub_id_3 ILIKE ? OR c.sub_id_4 ILIKE ? OR c.sub_id_5 ILIKE ? OR c.keyword ILIKE ?)")
 		args = append(args, like, like, like, like, like, like, like, like, like, like, like)
 	}
+	conds, args = appendReportFiltersSQL(conds, args, filters)
 
 	sysLoc, _, _, _ := s.GetSystemTimezone(ctx)
 	whereClause := strings.Join(conds, " AND ")
@@ -648,6 +649,7 @@ type ReportRow struct {
 	CR          float64 `json:"cr"`
 	UCR         float64 `json:"ucr"`
 	EPC         float64 `json:"epc"`
+	EPU         float64 `json:"epu"`
 	ECPM        float64 `json:"ecpm"`
 	Cost        float64 `json:"cost"`
 	Revenue     float64 `json:"revenue"`
@@ -684,32 +686,7 @@ var reportGroupCols = map[string]string{
 	"Вердикт":            "verdict",
 }
 
-func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr string, tzOffsetMin int, filters []ReportFilter) ([]ReportRow, int64, error) {
-	start := time.Now()
-	_, sysOffMin, _, _ := s.GetSystemTimezone(ctx)
-	from, to := parseDateBounds(fromStr, toStr, sysOffMin)
-
-	cols := []string{}
-	for _, g := range []string{g1, g2, g3} {
-		if g == "Прокси / VPN" {
-			cols = append(cols, "if(c.is_proxy = 1, 'VPN / Прокси', 'Обычный трафик')")
-			continue
-		}
-		if g == "Бот" {
-			cols = append(cols, "if(c.is_bot = 1, 'Бот', 'Человек')")
-			continue
-		}
-		if c, ok := reportGroupCols[g]; ok {
-			cols = append(cols, fmt.Sprintf("if(c.%s = '', '—', c.%s)", c, c))
-		}
-	}
-	if len(cols) == 0 {
-		cols = []string{"c.campaign_name"}
-	}
-	groupExpr := "concatWithSeparator(' → ', " + strings.Join(cols, ", ") + ")"
-
-	conds := []string{"c.ts >= ? AND c.ts <= ?"}
-	args := []any{from, to}
+func appendReportFiltersSQL(conds []string, args []any, filters []ReportFilter) ([]string, []any) {
 	for _, flt := range filters {
 		val := strings.TrimSpace(flt.Value)
 		if val == "" && flt.Field != "Бот" && flt.Field != "Прокси / VPN" {
@@ -798,7 +775,56 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 			}
 		}
 	}
+	return conds, args
+}
+
+func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr string, tzOffsetMin int, filters []ReportFilter) ([]ReportRow, int64, error) {
+	start := time.Now()
+	_, sysOffMin, _, _ := s.GetSystemTimezone(ctx)
+	from, to := parseDateBounds(fromStr, toStr, sysOffMin)
+
+	cols := []string{}
+	for _, g := range []string{g1, g2, g3} {
+		switch g {
+		case "День":
+			cols = append(cols, fmt.Sprintf("formatDateTime(toDateTime(c.ts) + INTERVAL %d MINUTE, '%%Y-%%m-%%d')", sysOffMin))
+			continue
+		case "Час":
+			cols = append(cols, fmt.Sprintf("formatDateTime(toDateTime(c.ts) + INTERVAL %d MINUTE, '%%Y-%%m-%%d %%H:00')", sysOffMin))
+			continue
+		case "Месяц":
+			cols = append(cols, fmt.Sprintf("formatDateTime(toDateTime(c.ts) + INTERVAL %d MINUTE, '%%Y-%%m')", sysOffMin))
+			continue
+		case "День недели":
+			cols = append(cols, fmt.Sprintf("transform(toDayOfWeek(toDateTime(c.ts) + INTERVAL %d MINUTE), [1,2,3,4,5,6,7], ['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'], '—')", sysOffMin))
+			continue
+		case "Прокси / VPN":
+			cols = append(cols, "if(c.is_proxy = 1, 'VPN / Прокси', 'Обычный трафик')")
+			continue
+		case "Бот":
+			cols = append(cols, "if(c.is_bot = 1, 'Бот', 'Человек')")
+			continue
+		}
+		if c, ok := reportGroupCols[g]; ok {
+			cols = append(cols, fmt.Sprintf("if(c.%s = '', '—', c.%s)", c, c))
+		}
+	}
+	if len(cols) == 0 {
+		cols = []string{"c.campaign_name"}
+	}
+	groupExpr := "concatWithSeparator(' → ', " + strings.Join(cols, ", ") + ")"
+
+	conds := []string{"c.ts >= ? AND c.ts <= ?"}
+	args := []any{from, to}
+	conds, args = appendReportFiltersSQL(conds, args, filters)
 	whereClause := strings.Join(conds, " AND ")
+
+	orderExpr := "clicks DESC"
+	rowLimit := 500
+	if (g1 == "День" || g1 == "Час" || g1 == "Месяц") && (g2 == "" || g2 == "Нет") && (g3 == "" || g3 == "Нет") {
+		orderExpr = "grp ASC"
+		rowLimit = 1000
+	}
 
 	rows, err := s.store.CH.Query(ctx, fmt.Sprintf(`
 		SELECT
@@ -822,9 +848,9 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 		) AS cv ON c.click_id = cv.click_id
 		WHERE %s
 		GROUP BY grp
-		ORDER BY clicks DESC
-		LIMIT 300
-	`, groupExpr, whereClause), args...)
+		ORDER BY %s
+		LIMIT %d
+	`, groupExpr, whereClause, orderExpr, rowLimit), args...)
 	if err != nil {
 		return []ReportRow{}, time.Since(start).Milliseconds(), err
 	}
@@ -843,6 +869,7 @@ func (s *Service) QueryReport(ctx context.Context, g1, g2, g3, fromStr, toStr st
 			}
 			if r.Unique > 0 {
 				r.UCR = (float64(r.Leads) / float64(r.Unique)) * 100
+				r.EPU = r.Revenue / float64(r.Unique)
 			}
 			r.Profit = r.Revenue - r.Cost
 			if r.Cost > 0 {
