@@ -198,6 +198,7 @@ var (
 	reMacOSVer      = regexp.MustCompile(`(?i)Mac\s+OS\s+X\s+([0-9]+[._][0-9]+(?:[._][0-9]+)?)`)
 	reWinNTVer      = regexp.MustCompile(`(?i)Windows\s+NT\s+([0-9]+\.[0-9]+)`)
 	reAndroidModel  = regexp.MustCompile(`(?i)Android\s+[0-9.]+;\s*([^;)]+?)(?:\s+Build/|\s*\))`)
+	reLocaleToken   = regexp.MustCompile(`(?i)^[a-z]{2}(?:[-_][a-z]{2,4})?$`)
 	reChromeVer     = regexp.MustCompile(`(?i)(?:Chrome|CriOS)/([0-9]+(?:\.[0-9]+){1,3})`)
 	reSafariVer     = regexp.MustCompile(`(?i)Version/([0-9]+(?:\.[0-9]+){1,3})`)
 	reFirefoxVer    = regexp.MustCompile(`(?i)(?:Firefox|FxiOS)/([0-9]+(?:\.[0-9]+){1,3})`)
@@ -347,10 +348,17 @@ func mapModelCode(code string) string {
 	if c == "" {
 		return UnknownValue
 	}
+	// 1. Check official Google Play Supported Devices DB (~40,000+ Android models in RAM)
+	if pretty := LookupGlobalDeviceModel(c); pretty != "" {
+		return pretty
+	}
 	// If "Samsung SM-..." strip leading "Samsung " for SM- code lookup so we never produce "Samsung Samsung SM-..."
 	lookup := c
 	if strings.HasPrefix(strings.ToLower(lookup), "samsung sm-") {
 		lookup = strings.TrimSpace(lookup[len("samsung "):])
+		if pretty := LookupGlobalDeviceModel(lookup); pretty != "" {
+			return pretty
+		}
 	}
 	cl := strings.ToLower(lookup)
 	switch {
@@ -425,17 +433,64 @@ func mapModelCode(code string) string {
 	return c
 }
 
+// extractAndroidModelFromUA extracts the Android device model from parenthesized UA tokens,
+// properly handling WebView suffixes ("; wv)") and locale prefixes ("ru-ru; SM-A145F Build/...").
+func extractAndroidModelFromUA(rawUA string) string {
+	start := strings.IndexByte(rawUA, '(')
+	if start < 0 {
+		return ""
+	}
+	end := strings.IndexByte(rawUA[start+1:], ')')
+	if end < 0 {
+		return ""
+	}
+	inside := rawUA[start+1 : start+1+end]
+	parts := strings.Split(inside, ";")
+	seenAndroid := false
+	for _, rawPart := range parts {
+		tok := strings.TrimSpace(rawPart)
+		if tok == "" {
+			continue
+		}
+		if !seenAndroid {
+			if strings.HasPrefix(strings.ToLower(tok), "android") {
+				seenAndroid = true
+			}
+			continue
+		}
+		// Strip trailing Build/...
+		if idx := strings.Index(strings.ToLower(tok), " build/"); idx > 0 {
+			tok = strings.TrimSpace(tok[:idx])
+		}
+		if tok == "" || tok == "K" ||
+			strings.EqualFold(tok, "wv") ||
+			strings.EqualFold(tok, "mobile") ||
+			strings.EqualFold(tok, "mobile vr") ||
+			strings.EqualFold(tok, "u") ||
+			strings.EqualFold(tok, "linux") ||
+			reLocaleToken.MatchString(tok) {
+			continue
+		}
+		if len(tok) >= 2 && len(tok) <= 48 {
+			return tok
+		}
+	}
+	return ""
+}
+
 func detectDeviceModelEnhanced(r *http.Request, rawUA, ua string) string {
 	// 1. Prefer Sec-CH-UA-Model Client Hint if present (bypasses Chrome Android "K" UA reduction!)
 	if chModel := cleanClientHint(r.Header.Get("Sec-CH-UA-Model")); chModel != "" && chModel != "K" {
 		return mapModelCode(chModel)
 	}
 
-	// 2. Extract real Android device model token from User-Agent if not reduced to "K"
+	// 2. Extract real Android device model token from User-Agent (handles WebView "; wv" & locale prefixes)
 	if strings.Contains(ua, "android") {
+		if tok := extractAndroidModelFromUA(rawUA); tok != "" {
+			return mapModelCode(tok)
+		}
 		if m := reAndroidModel.FindStringSubmatch(rawUA); len(m) > 1 {
 			tok := strings.TrimSpace(m[1])
-			// Strip language prefix like "ru-ru; SM-S918B"
 			if idx := strings.LastIndex(tok, ";"); idx >= 0 {
 				tok = strings.TrimSpace(tok[idx+1:])
 			}

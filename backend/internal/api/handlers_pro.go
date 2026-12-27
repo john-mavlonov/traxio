@@ -738,6 +738,46 @@ func (s *Server) handleBotDBRefresh(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+/* ==================== GOOGLE PLAY DEVICE MODELS DB ==================== */
+func (s *Server) handleDeviceDBStatus(w http.ResponseWriter, r *http.Request) {
+	db := s.engine.Detector().DeviceDB
+	if db == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"count": 0, "ready": false, "updatedAt": ""})
+		return
+	}
+	count, updated := db.Status()
+	updStr := ""
+	if !updated.IsZero() {
+		updStr = updated.Format("2006-01-02 15:04 UTC")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"count":     count,
+		"ready":     count > 0,
+		"updatedAt": updStr,
+	})
+}
+
+func (s *Server) handleDeviceDBRefresh(w http.ResponseWriter, r *http.Request) {
+	db := s.engine.Detector().DeviceDB
+	if db == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "DeviceDB не инициализирована"})
+		return
+	}
+	count, err := db.Refresh(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Не удалось обновить базу моделей: " + err.Error()})
+		return
+	}
+	_, updated := db.Status()
+	s.recordAudit(r.Context(), r, "refresh_devicedb", "DeviceDB", fmt.Sprintf("Google Play моделей: %d", count))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"count":     count,
+		"ready":     count > 0,
+		"updatedAt": updated.Format("2006-01-02 15:04 UTC"),
+	})
+}
+
 func (s *Server) handleGetBotDBRules(w http.ResponseWriter, r *http.Request) {
 	var uas, ips string
 	_ = s.store.PG.QueryRow(r.Context(), `SELECT setting_value FROM system_settings WHERE setting_key='custom_bot_uas'`).Scan(&uas)

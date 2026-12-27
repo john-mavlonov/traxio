@@ -428,6 +428,11 @@ export const api = {
       body: JSON.stringify(value),
     }),
   getSettings: () => request<Record<string, string>>('/api/settings'),
+  getDeviceDBStatus: () => request<{ count: number; ready: boolean; updatedAt: string }>('/api/devicedb/status'),
+  refreshDeviceDB: () =>
+    request<{ ok: boolean; count: number; ready: boolean; updatedAt: string }>('/api/devicedb/refresh', {
+      method: 'POST',
+    }),
   saveSettings: (settings: Record<string, string>) =>
     request<{ ok: boolean }>('/api/settings', {
       method: 'PUT',

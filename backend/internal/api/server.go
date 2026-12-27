@@ -143,6 +143,8 @@ func (s *Server) setupRoutes() {
 		api.Post("/botdb/quick-add", s.handleQuickAddBotDB)
 		api.Post("/botdb/quick-remove", s.handleQuickRemoveBotDB)
 		api.Get("/botdb/check", s.handleCheckBotDB)
+		api.Get("/devicedb/status", s.handleDeviceDBStatus)
+		api.Post("/devicedb/refresh", s.handleDeviceDBRefresh)
 
 		// Campaigns & Streams
 		api.Get("/campaigns", s.handleListCampaigns)

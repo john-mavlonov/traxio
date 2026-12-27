@@ -1310,6 +1310,8 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
   const [adminPath, setAdminPath] = useState('/admin')
   const [torCount, setTorCount] = useState(0)
   const [refreshingBot, setRefreshingBot] = useState(false)
+  const [deviceModelsCount, setDeviceModelsCount] = useState(0)
+  const [refreshingDevices, setRefreshingDevices] = useState(false)
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newLogin, setNewLogin] = useState('admin')
@@ -1340,6 +1342,7 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
       })
       .catch(() => {})
     api.getBotDBStatus().then((r) => setTorCount(r.torNodes ?? 0)).catch(() => {})
+    api.getDeviceDBStatus().then((r) => setDeviceModelsCount(r.count ?? 0)).catch(() => {})
     api.get2FAStatus().then((r) => setTwoFAEnabled(Boolean(r.enabled))).catch(() => {})
     api.listAuditLogs().then((list) => setAuditLogs(Array.isArray(list) ? list : [])).catch(() => {})
   }, [])
@@ -1389,6 +1392,19 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
       onNotify?.('Не удалось обновить BotDB', 'error')
     } finally {
       setRefreshingBot(false)
+    }
+  }
+
+  const handleRefreshDeviceDB = async () => {
+    setRefreshingDevices(true)
+    try {
+      const r = await api.refreshDeviceDB()
+      setDeviceModelsCount(r.count ?? 0)
+      onNotify?.(`База моделей обновлена: ${Number(r.count ?? 0).toLocaleString('ru-RU')} Android-моделей в RAM`, 'success')
+    } catch (e) {
+      onNotify?.(e instanceof Error ? e.message : 'Не удалось обновить базу моделей', 'error')
+    } finally {
+      setRefreshingDevices(false)
     }
   }
 
@@ -1503,6 +1519,25 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
                 className="text-[11.5px] text-[#60A5FA] hover:text-white cursor-pointer ml-2 shrink-0"
               >
                 {refreshingBot ? 'Обновление...' : 'Обновить'}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-[12.5px] text-slate-400 block">База моделей устройств (Google Play)</label>
+            <div className="h-9.5 px-3 flex items-center justify-between rounded-lg bg-[#0D121D] border border-[#1E2638] text-slate-200">
+              <span className="truncate font-mono text-[12px]">
+                {deviceModelsCount > 0
+                  ? `Моделей: ${deviceModelsCount.toLocaleString('ru-RU')} · OK`
+                  : 'Загрузка базы...'}
+              </span>
+              <button
+                type="button"
+                onClick={handleRefreshDeviceDB}
+                disabled={refreshingDevices}
+                className="text-[11.5px] text-[#60A5FA] hover:text-white cursor-pointer ml-2 shrink-0"
+              >
+                {refreshingDevices ? 'Обновление...' : 'Обновить'}
               </button>
             </div>
           </div>

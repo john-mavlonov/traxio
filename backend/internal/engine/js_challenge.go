@@ -587,7 +587,7 @@ html,body{margin:0;padding:0;width:100%%;height:100%%;display:flex;align-items:c
     if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){
       var v=await Promise.race([
         navigator.userAgentData.getHighEntropyValues(['model','platform','platformVersion','fullVersionList','architecture']),
-        new Promise(function(r){setTimeout(function(){r(null)},50)})
+        new Promise(function(r){setTimeout(function(){r(null)},150)})
       ]);
       if(v){
         hi.model=v.model||'';

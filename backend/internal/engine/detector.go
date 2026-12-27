@@ -57,6 +57,7 @@ type Detector struct {
 	dcNetworks []*net.IPNet
 	BotDB      *DynamicBotDB
 	GeoIndex   *GeoIndex
+	DeviceDB   *DeviceModelDB
 }
 
 type geoCityRecord struct {
@@ -136,6 +137,7 @@ func NewDetector(cityPath, asnPath string) *Detector {
 	d := &Detector{
 		BotDB:    NewDynamicBotDB(),
 		GeoIndex: NewGeoIndex(),
+		DeviceDB: NewDeviceModelDB(filepath.Dir(cityPath)),
 	}
 	dbipPath := filepath.Join(filepath.Dir(cityPath), "dbip-city-lite.mmdb")
 	needCity := false
