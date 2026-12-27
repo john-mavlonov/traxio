@@ -174,15 +174,15 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className={lpColWidths.getTableClass('text-left border-collapse text-[13px]')}>
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
-                  style={lpColWidths.getColStyle('name', 210)}
+                  style={{ width: `${lpColWidths.getWidth('name', 210)}px`, maxWidth: `${lpColWidths.getWidth('name', 210)}px` }}
                   className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none"
                 >
                   <TableHeaderLabel label="Название" />
-                  <ColumnResizeHandle colId="name" currentWidth={lpColWidths.getWidth('name', 210)} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} onFreeze={lpColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="name" currentWidth={lpColWidths.getWidth('name', 210)} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} />
                 </th>
                 {selectedCols.map((id) => {
                   const col = colMap.get(id)
@@ -191,15 +191,15 @@ export function LandingsPage({ onNotify, onDataChanged, dateRange }: PageNotifyP
                   return (
                     <th
                       key={id}
-                      style={lpColWidths.getColStyle(id)}
+                      style={w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
-                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} onFreeze={lpColWidths.freezeWidths} />
+                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={lpColWidths.setWidth} onReset={lpColWidths.resetWidth} />
                     </th>
                   )
                 })}
-                <th className="py-3 px-4 text-right w-28"></th>
+                <th className="py-3 px-4 text-right w-14"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E2638]/70">
@@ -465,15 +465,15 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className={offerColWidths.getTableClass('text-left border-collapse text-[13px]')}>
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
-                  style={offerColWidths.getColStyle('name', 210)}
+                  style={{ width: `${offerColWidths.getWidth('name', 210)}px`, maxWidth: `${offerColWidths.getWidth('name', 210)}px` }}
                   className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none"
                 >
                   <TableHeaderLabel label="Оффер" />
-                  <ColumnResizeHandle colId="name" currentWidth={offerColWidths.getWidth('name', 210)} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} onFreeze={offerColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="name" currentWidth={offerColWidths.getWidth('name', 210)} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} />
                 </th>
                 {selectedCols.map((id) => {
                   const col = colMap.get(id)
@@ -482,15 +482,15 @@ export function OffersPage({ onNotify, onDataChanged, dateRange }: PageNotifyPro
                   return (
                     <th
                       key={id}
-                      style={offerColWidths.getColStyle(id)}
+                      style={w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
-                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} onFreeze={offerColWidths.freezeWidths} />
+                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={offerColWidths.setWidth} onReset={offerColWidths.resetWidth} />
                     </th>
                   )
                 })}
-                <th className="py-3 px-4 text-right w-24"></th>
+                <th className="py-3 px-4 text-right w-14"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E2638]/70">
@@ -735,24 +735,24 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-visible">
         <div className="overflow-x-auto overflow-y-visible">
-          <table className={domColWidths.getTableClass('text-left border-collapse text-[13px]')}>
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11.5px] text-slate-400 uppercase">
                 <th className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none" style={domColWidths.getColStyle('domain', 210)}>
                   <TableHeaderLabel label="Домен" />
-                  <ColumnResizeHandle colId="domain" currentWidth={domColWidths.getWidth('domain', 210)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} onFreeze={domColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="domain" currentWidth={domColWidths.getWidth('domain', 210)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
                 <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={domColWidths.getColStyle('ssl', 220)}>
                   <TableHeaderLabel label="DNS / SSL-статус" />
-                  <ColumnResizeHandle colId="ssl" currentWidth={domColWidths.getWidth('ssl', 220)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} onFreeze={domColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="ssl" currentWidth={domColWidths.getWidth('ssl', 220)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
                 <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={domColWidths.getColStyle('defaultCamp', 240)}>
                   <TableHeaderLabel label="Кампания на корне (/)" />
-                  <ColumnResizeHandle colId="defaultCamp" currentWidth={domColWidths.getWidth('defaultCamp', 240)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} onFreeze={domColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="defaultCamp" currentWidth={domColWidths.getWidth('defaultCamp', 240)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
                 <th className="relative overflow-hidden py-3 px-4 text-right whitespace-nowrap select-none" style={domColWidths.getColStyle('campaigns', 100)}>
                   <TableHeaderLabel label="Кампаний" />
-                  <ColumnResizeHandle colId="campaigns" currentWidth={domColWidths.getWidth('campaigns', 100)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} onFreeze={domColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="campaigns" currentWidth={domColWidths.getWidth('campaigns', 100)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
                 <th className="py-3 px-4 text-right w-28">Действия</th>
               </tr>
@@ -944,15 +944,15 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className={netColWidths.getTableClass('text-left border-collapse text-[13px]')}>
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
-                  style={netColWidths.getColStyle('name', 190)}
+                  style={{ width: `${netColWidths.getWidth('name', 190)}px`, maxWidth: `${netColWidths.getWidth('name', 190)}px` }}
                   className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none"
                 >
                   <TableHeaderLabel label="Партнёрка" />
-                  <ColumnResizeHandle colId="name" currentWidth={netColWidths.getWidth('name', 190)} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} onFreeze={netColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="name" currentWidth={netColWidths.getWidth('name', 190)} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} />
                 </th>
                 {selectedCols.map((id) => {
                   const col = colMap.get(id)
@@ -961,15 +961,15 @@ export function NetworksPage({ onNotify, dateRange }: PageNotifyProps) {
                   return (
                     <th
                       key={id}
-                      style={netColWidths.getColStyle(id)}
+                      style={w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
-                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} onFreeze={netColWidths.freezeWidths} />
+                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={netColWidths.setWidth} onReset={netColWidths.resetWidth} />
                     </th>
                   )
                 })}
-                <th className="py-3 px-4 text-right w-24"></th>
+                <th className="py-3 px-4 text-right w-14"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E2638]/70">
@@ -1164,15 +1164,15 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
 
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className={srcColWidths.getTableClass('text-left border-collapse text-[13px]')}>
+          <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th
-                  style={srcColWidths.getColStyle('name', 190)}
+                  style={{ width: `${srcColWidths.getWidth('name', 190)}px`, maxWidth: `${srcColWidths.getWidth('name', 190)}px` }}
                   className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none"
                 >
                   <TableHeaderLabel label="Источник" />
-                  <ColumnResizeHandle colId="name" currentWidth={srcColWidths.getWidth('name', 190)} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} onFreeze={srcColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="name" currentWidth={srcColWidths.getWidth('name', 190)} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} />
                 </th>
                 {selectedCols.map((id) => {
                   const col = colMap.get(id)
@@ -1181,15 +1181,15 @@ export function SourcesPage({ onNotify, onDataChanged, dateRange }: PageNotifyPr
                   return (
                     <th
                       key={id}
-                      style={srcColWidths.getColStyle(id)}
+                      style={w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : undefined}
                       className={`relative overflow-hidden py-3 px-4 whitespace-nowrap select-none ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                     >
                       <TableHeaderLabel label={col.label} />
-                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} onFreeze={srcColWidths.freezeWidths} />
+                      <ColumnResizeHandle colId={id} currentWidth={w} onResize={srcColWidths.setWidth} onReset={srcColWidths.resetWidth} />
                     </th>
                   )
                 })}
-                <th className="py-3 px-4 text-right w-24"></th>
+                <th className="py-3 px-4 text-right w-14"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E2638]/70">
@@ -1730,28 +1730,28 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
           <h3 className="text-[14px] font-semibold text-white">Журнал аудита действий</h3>
         </div>
         <div className="overflow-x-auto">
-          <table className={auditColWidths.getTableClass('text-left border-collapse text-[12.5px]')}>
+          <table className="w-max min-w-full text-left border-collapse text-[12.5px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
                 <th className="relative overflow-hidden py-2.5 px-4 whitespace-nowrap select-none" style={auditColWidths.getColStyle('time', 135)}>
                   <TableHeaderLabel label="Время" />
-                  <ColumnResizeHandle colId="time" currentWidth={auditColWidths.getWidth('time', 135)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} onFreeze={auditColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="time" currentWidth={auditColWidths.getWidth('time', 135)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
                 <th className="relative overflow-hidden py-2.5 px-3 whitespace-nowrap select-none" style={auditColWidths.getColStyle('action', 150)}>
                   <TableHeaderLabel label="Действие" />
-                  <ColumnResizeHandle colId="action" currentWidth={auditColWidths.getWidth('action', 150)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} onFreeze={auditColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="action" currentWidth={auditColWidths.getWidth('action', 150)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
                 <th className="relative overflow-hidden py-2.5 px-3 whitespace-nowrap select-none" style={auditColWidths.getColStyle('entity', 160)}>
                   <TableHeaderLabel label="Объект" />
-                  <ColumnResizeHandle colId="entity" currentWidth={auditColWidths.getWidth('entity', 160)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} onFreeze={auditColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="entity" currentWidth={auditColWidths.getWidth('entity', 160)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
                 <th className="relative overflow-hidden py-2.5 px-3 whitespace-nowrap select-none" style={auditColWidths.getColStyle('details', 280)}>
                   <TableHeaderLabel label="Детали" />
-                  <ColumnResizeHandle colId="details" currentWidth={auditColWidths.getWidth('details', 280)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} onFreeze={auditColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="details" currentWidth={auditColWidths.getWidth('details', 280)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
                 <th className="relative overflow-hidden py-2.5 px-4 text-right whitespace-nowrap select-none" style={auditColWidths.getColStyle('ip', 140)}>
                   <TableHeaderLabel label="IP" />
-                  <ColumnResizeHandle colId="ip" currentWidth={auditColWidths.getWidth('ip', 140)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} onFreeze={auditColWidths.freezeWidths} />
+                  <ColumnResizeHandle colId="ip" currentWidth={auditColWidths.getWidth('ip', 140)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
               </tr>
             </thead>

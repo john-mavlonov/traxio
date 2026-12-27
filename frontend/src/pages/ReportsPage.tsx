@@ -989,7 +989,7 @@ export function ReportsPage({
       {/* Report Table */}
       <div className="bg-[#111622] border border-[#1E2638] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className={reportColWidths.getTableClass('text-left border-collapse')}>
+          <table className="w-max min-w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
                 <th
@@ -1013,7 +1013,6 @@ export function ReportsPage({
                     currentWidth={reportColWidths.getWidth('group', 260)}
                     onResize={reportColWidths.setWidth}
                     onReset={reportColWidths.resetWidth}
-                    onFreeze={reportColWidths.freezeWidths}
                   />
                 </th>
                 {selectedCols.map((colId) => {
@@ -1044,7 +1043,6 @@ export function ReportsPage({
                         currentWidth={cw}
                         onResize={reportColWidths.setWidth}
                         onReset={reportColWidths.resetWidth}
-                        onFreeze={reportColWidths.freezeWidths}
                       />
                     </th>
                   )
