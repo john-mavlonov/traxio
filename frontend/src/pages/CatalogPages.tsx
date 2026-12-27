@@ -738,19 +738,19 @@ export function DomainsPage({ onNotify, onDataChanged }: PageNotifyProps) {
           <table className="w-max min-w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11.5px] text-slate-400 uppercase">
-                <th className="relative py-3 px-5 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('domain', 210)}px`, maxWidth: `${domColWidths.getWidth('domain', 210)}px` }}>
+                <th className="relative overflow-hidden py-3 px-5 whitespace-nowrap select-none" style={domColWidths.getColStyle('domain', 210)}>
                   <TableHeaderLabel label="Домен" />
                   <ColumnResizeHandle colId="domain" currentWidth={domColWidths.getWidth('domain', 210)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
-                <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('ssl', 220)}px`, maxWidth: `${domColWidths.getWidth('ssl', 220)}px` }}>
+                <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={domColWidths.getColStyle('ssl', 220)}>
                   <TableHeaderLabel label="DNS / SSL-статус" />
                   <ColumnResizeHandle colId="ssl" currentWidth={domColWidths.getWidth('ssl', 220)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
-                <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('defaultCamp', 240)}px`, minWidth: '210px' }}>
+                <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={domColWidths.getColStyle('defaultCamp', 240)}>
                   <TableHeaderLabel label="Кампания на корне (/)" />
                   <ColumnResizeHandle colId="defaultCamp" currentWidth={domColWidths.getWidth('defaultCamp', 240)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
-                <th className="relative py-3 px-4 text-right whitespace-nowrap select-none" style={{ width: `${domColWidths.getWidth('campaigns', 100)}px` }}>
+                <th className="relative overflow-hidden py-3 px-4 text-right whitespace-nowrap select-none" style={domColWidths.getColStyle('campaigns', 100)}>
                   <TableHeaderLabel label="Кампаний" />
                   <ColumnResizeHandle colId="campaigns" currentWidth={domColWidths.getWidth('campaigns', 100)} onResize={domColWidths.setWidth} onReset={domColWidths.resetWidth} />
                 </th>
@@ -1733,23 +1733,23 @@ export function SettingsPage({ onNotify }: PageNotifyProps) {
           <table className="w-max min-w-full text-left border-collapse text-[12.5px]">
             <thead>
               <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] text-slate-400 uppercase">
-                <th className="relative py-2.5 px-4 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('time', 135)}px` }}>
+                <th className="relative overflow-hidden py-2.5 px-4 whitespace-nowrap select-none" style={auditColWidths.getColStyle('time', 135)}>
                   <TableHeaderLabel label="Время" />
                   <ColumnResizeHandle colId="time" currentWidth={auditColWidths.getWidth('time', 135)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
-                <th className="relative py-2.5 px-3 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('action', 150)}px` }}>
+                <th className="relative overflow-hidden py-2.5 px-3 whitespace-nowrap select-none" style={auditColWidths.getColStyle('action', 150)}>
                   <TableHeaderLabel label="Действие" />
                   <ColumnResizeHandle colId="action" currentWidth={auditColWidths.getWidth('action', 150)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
-                <th className="relative py-2.5 px-3 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('entity', 160)}px` }}>
+                <th className="relative overflow-hidden py-2.5 px-3 whitespace-nowrap select-none" style={auditColWidths.getColStyle('entity', 160)}>
                   <TableHeaderLabel label="Объект" />
                   <ColumnResizeHandle colId="entity" currentWidth={auditColWidths.getWidth('entity', 160)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
-                <th className="relative py-2.5 px-3 whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('details', 280)}px` }}>
+                <th className="relative overflow-hidden py-2.5 px-3 whitespace-nowrap select-none" style={auditColWidths.getColStyle('details', 280)}>
                   <TableHeaderLabel label="Детали" />
                   <ColumnResizeHandle colId="details" currentWidth={auditColWidths.getWidth('details', 280)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>
-                <th className="relative py-2.5 px-4 text-right whitespace-nowrap select-none" style={{ width: `${auditColWidths.getWidth('ip', 140)}px` }}>
+                <th className="relative overflow-hidden py-2.5 px-4 text-right whitespace-nowrap select-none" style={auditColWidths.getColStyle('ip', 140)}>
                   <TableHeaderLabel label="IP" />
                   <ColumnResizeHandle colId="ip" currentWidth={auditColWidths.getWidth('ip', 140)} onResize={auditColWidths.setWidth} onReset={auditColWidths.resetWidth} />
                 </th>

@@ -813,27 +813,27 @@ export function LogsPage({
                     <TableHeaderLabel label="Кампания" />
                     <ColumnResizeHandle colId="campaign" currentWidth={convColWidths.getWidth('campaign', 160)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('offer', 170)}px`, maxWidth: `${convColWidths.getWidth('offer', 170)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={convColWidths.getColStyle('offer', 170)}>
                     <TableHeaderLabel label="Оффер" />
                     <ColumnResizeHandle colId="offer" currentWidth={convColWidths.getWidth('offer', 170)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('subId1', 155)}px`, maxWidth: `${convColWidths.getWidth('subId1', 155)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={convColWidths.getColStyle('subId1', 155)}>
                     <TableHeaderLabel label="Sub ID 1" />
                     <ColumnResizeHandle colId="subId1" currentWidth={convColWidths.getWidth('subId1', 155)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('country', 90)}px`, maxWidth: `${convColWidths.getWidth('country', 90)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={convColWidths.getColStyle('country', 90)}>
                     <TableHeaderLabel label="Страна" />
                     <ColumnResizeHandle colId="country" currentWidth={convColWidths.getWidth('country', 90)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('status', 110)}px`, maxWidth: `${convColWidths.getWidth('status', 110)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={convColWidths.getColStyle('status', 110)}>
                     <TableHeaderLabel label="Статус" />
                     <ColumnResizeHandle colId="status" currentWidth={convColWidths.getWidth('status', 110)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 text-right whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('payout', 95)}px`, maxWidth: `${convColWidths.getWidth('payout', 95)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 text-right whitespace-nowrap select-none" style={convColWidths.getColStyle('payout', 95)}>
                     <TableHeaderLabel label="Выплата" />
                     <ColumnResizeHandle colId="payout" currentWidth={convColWidths.getWidth('payout', 95)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
-                  <th className="relative py-3 px-3 whitespace-nowrap select-none" style={{ width: `${convColWidths.getWidth('clickId', 165)}px`, maxWidth: `${convColWidths.getWidth('clickId', 165)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={convColWidths.getColStyle('clickId', 165)}>
                     <TableHeaderLabel label="Click ID / TID" />
                     <ColumnResizeHandle colId="clickId" currentWidth={convColWidths.getWidth('clickId', 165)} onResize={convColWidths.setWidth} onReset={convColWidths.resetWidth} />
                   </th>
@@ -956,31 +956,31 @@ export function LogsPage({
             <table className="w-max min-w-full text-left border-collapse text-[12.5px]">
               <thead>
                 <tr className="border-b border-[#1E2638] bg-[#0D111A]/60 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                  <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('time', 135)}px`, maxWidth: `${pbColWidths.getWidth('time', 135)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={pbColWidths.getColStyle('time', 135)}>
                     <TableHeaderLabel label="Время" />
                     <ColumnResizeHandle colId="time" currentWidth={pbColWidths.getWidth('time', 135)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('direction', 115)}px`, maxWidth: `${pbColWidths.getWidth('direction', 115)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={pbColWidths.getColStyle('direction', 115)}>
                     <TableHeaderLabel label="Направление" />
                     <ColumnResizeHandle colId="direction" currentWidth={pbColWidths.getWidth('direction', 115)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('clickId', 150)}px`, maxWidth: `${pbColWidths.getWidth('clickId', 150)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={pbColWidths.getColStyle('clickId', 150)}>
                     <TableHeaderLabel label="Click ID" />
                     <ColumnResizeHandle colId="clickId" currentWidth={pbColWidths.getWidth('clickId', 150)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('status', 95)}px`, maxWidth: `${pbColWidths.getWidth('status', 95)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={pbColWidths.getColStyle('status', 95)}>
                     <TableHeaderLabel label="Статус" />
                     <ColumnResizeHandle colId="status" currentWidth={pbColWidths.getWidth('status', 95)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative overflow-hidden py-3 px-3 text-right whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('payout', 95)}px`, maxWidth: `${pbColWidths.getWidth('payout', 95)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 text-right whitespace-nowrap select-none" style={pbColWidths.getColStyle('payout', 95)}>
                     <TableHeaderLabel label="Выплата" />
                     <ColumnResizeHandle colId="payout" currentWidth={pbColWidths.getWidth('payout', 95)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('http', 75)}px`, maxWidth: `${pbColWidths.getWidth('http', 75)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-3 whitespace-nowrap select-none" style={pbColWidths.getColStyle('http', 75)}>
                     <TableHeaderLabel label="HTTP" />
                     <ColumnResizeHandle colId="http" currentWidth={pbColWidths.getWidth('http', 75)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>
-                  <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={{ width: `${pbColWidths.getWidth('url', 300)}px`, maxWidth: `${pbColWidths.getWidth('url', 300)}px` }}>
+                  <th className="relative overflow-hidden py-3 px-4 whitespace-nowrap select-none" style={pbColWidths.getColStyle('url', 300)}>
                     <TableHeaderLabel label="URL / Детали" />
                     <ColumnResizeHandle colId="url" currentWidth={pbColWidths.getWidth('url', 300)} onResize={pbColWidths.setWidth} onReset={pbColWidths.resetWidth} />
                   </th>

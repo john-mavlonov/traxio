@@ -15,8 +15,10 @@ export function Tooltip({ content, children, className = '', disabled = false }:
   const tipRef = useRef<HTMLDivElement>(null)
   const touchTimerRef = useRef<number | null>(null)
 
+  const isDisabled = disabled || content === null || content === undefined || content === ''
+
   useLayoutEffect(() => {
-    if (!open || disabled) return
+    if (!open || isDisabled) return
     const update = () => {
       const el = anchorRef.current
       if (!el) return
@@ -44,7 +46,7 @@ export function Tooltip({ content, children, className = '', disabled = false }:
       window.removeEventListener('scroll', update, true)
       window.removeEventListener('resize', update)
     }
-  }, [open, disabled, content])
+  }, [open, isDisabled, content])
 
   useEffect(() => {
     if (!open) return
@@ -60,16 +62,13 @@ export function Tooltip({ content, children, className = '', disabled = false }:
     }
   }, [open])
 
-  if (disabled || content === null || content === undefined || content === '') {
-    return <span className={`inline-flex items-center max-w-full min-w-0 ${className}`}>{children}</span>
-  }
-
   return (
     <span
       ref={anchorRef}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onTouchStart={(e) => {
+        if (isDisabled) return
         e.stopPropagation()
         setOpen((prev) => {
           const next = !prev
@@ -84,6 +83,7 @@ export function Tooltip({ content, children, className = '', disabled = false }:
     >
       {children}
       {open &&
+        !isDisabled &&
         createPortal(
           <div
             ref={tipRef}
